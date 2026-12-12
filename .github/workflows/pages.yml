@@ -51,13 +51,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          project_url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/waapno-stream"
-          status="$(curl --silent --show-error --output /tmp/pages-project.json --write-out '%{http_code}' \
-            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            "$project_url")"
-          if [ "$status" = "404" ]; then
+          api_url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects"
+          if ! curl --fail --silent --show-error --output /tmp/pages-projects.json \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api_url"; then
+            cat /tmp/pages-projects.json >&2
+            exit 1
+          fi
+          if ! jq -e --arg name "waapno-stream" 'any(.result[]?; .name == $name)' /tmp/pages-projects.json >/dev/null; then
             curl --fail --silent --show-error \
-              --request POST "$project_url" \
+              --request POST "$api_url" \
               --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
               --header "Content-Type: application/json" \
               --data '{"name":"waapno-stream","production_branch":"main"}' \
