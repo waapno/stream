@@ -81,8 +81,17 @@ const b64url = (b: ArrayBuffer | Uint8Array) =>
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "");
+export const getKickRedirect = (baseUrl: string, isStatic: boolean, currentUrl: string) => {
+  const appUrl = new URL(baseUrl, currentUrl);
+  return isStatic ? appUrl.href : new URL("kick-auth", appUrl).href;
+};
 export const kickRedirect = () =>
-  `${location.origin}${(import.meta.env.BASE_URL as string).replace(/\/$/, "")}/kick-auth`;
+  getKickRedirect(
+    import.meta.env.BASE_URL as string,
+    import.meta.env["VITE_STATIC"] === "1",
+    location.href,
+  );
+export const kickAppUrl = () => new URL(import.meta.env.BASE_URL as string, location.href).href;
 export async function startKickLogin(clientId: string) {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(
