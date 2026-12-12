@@ -1,6 +1,12 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ChatConsole } from "@/components/ChatConsole";
-import { parsePasswordRecord, verifyPassword, type PasswordRecord } from "@/lib/password-lock";
+import {
+  isUnlockRemembered,
+  parsePasswordRecord,
+  rememberUnlock,
+  verifyPassword,
+  type PasswordRecord,
+} from "@/lib/password-lock";
 
 const SECURITY_MODE = String(import.meta.env["VITE_SECURITY_MODE"] ?? "");
 const BIN_ID = String(import.meta.env["VITE_JSONBIN_BIN_ID"] ?? "");
@@ -30,6 +36,8 @@ function PasswordGate({
   const [password, setPassword] = useState("");
   const [checking, setChecking] = useState(false);
   const [loginError, setLoginError] = useState("");
+  const [storageWarning, setStorageWarning] = useState("");
+  const [continueWithoutRemembering, setContinueWithoutRemembering] = useState(false);
   const [retry, setRetry] = useState(0);
   const [unlocked, setUnlocked] = useState(false);
 
@@ -53,7 +61,16 @@ function PasswordGate({
         if (!response.ok) throw new Error(`JSONBin odpověděl chybou HTTP ${response.status}.`);
         return parsePasswordRecord(await response.json());
       })
-      .then(setRecord)
+      .then((loadedRecord) => {
+        setRecord(loadedRecord);
+        try {
+          if (isUnlockRemembered(binId, loadedRecord.hash, window.localStorage)) setUnlocked(true);
+        } catch {
+          setStorageWarning(
+            "Prohlížeč blokuje místní ukládání. Po odemknutí bude nutné heslo po obnovení stránky zadat znovu.",
+          );
+        }
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         setLoadError(
@@ -74,6 +91,18 @@ function PasswordGate({
     setLoginError("");
     try {
       if (await verifyPassword(password, record)) {
+        try {
+          rememberUnlock(binId, record.hash, window.localStorage);
+        } catch {
+          setStorageWarning(
+            "Heslo je správné, ale prohlížeč ho nemůže zapamatovat. Pokračuj bez uložení; po obnovení ho zadáš znovu.",
+          );
+          setContinueWithoutRemembering(true);
+          setPassword("");
+          return;
+        }
+        setStorageWarning("");
+        setPassword("");
         setUnlocked(true);
         return;
       }
@@ -94,6 +123,10 @@ function PasswordGate({
     <main className="flex min-h-screen items-center justify-center bg-background p-4">
       <section className="w-full max-w-sm space-y-4 rounded-2xl border border-border bg-card p-6">
         <h1 className="text-xl font-bold">Odemknout aplikaci</h1>
+        <p className="hint">
+          Po prvním úspěšném odemknutí si prohlížeč zapamatuje toto zařízení. Samotné heslo se
+          neukládá.
+        </p>
         {loading ? (
           <p className="hint" role="status">
             Načítám ověření hesla…
@@ -126,9 +159,19 @@ function PasswordGate({
                 {loginError}
               </p>
             )}
+            {storageWarning && (
+              <p className="hint" role="status">
+                {storageWarning}
+              </p>
+            )}
             <button className="btn-main w-full" disabled={checking || !password} type="submit">
               {checking ? "Ověřuji…" : "Odemknout"}
             </button>
+            {continueWithoutRemembering && (
+              <button className="btn-soft w-full" onClick={() => setUnlocked(true)} type="button">
+                Pokračovat bez zapamatování
+              </button>
+            )}
           </form>
         )}
       </section>

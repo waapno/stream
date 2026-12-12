@@ -9,6 +9,9 @@ export type PasswordRecord = {
 const ITERATIONS = 600_000;
 const MIN_ITERATIONS = 100_000;
 const MAX_ITERATIONS = 1_000_000;
+const UNLOCK_STORAGE_PREFIX = "scc.password-lock.v1.";
+
+export type UnlockStorage = Pick<Storage, "getItem" | "setItem">;
 
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -48,6 +51,18 @@ export function parsePasswordRecord(payload: unknown): PasswordRecord {
     throw new Error("Záznam hesla v JSONBin má neplatný formát.");
   }
   return { version, algorithm, iterations, salt, hash };
+}
+
+function unlockStorageKey(binId: string): string {
+  return `${UNLOCK_STORAGE_PREFIX}${encodeURIComponent(binId)}`;
+}
+
+export function isUnlockRemembered(binId: string, hash: string, storage: UnlockStorage): boolean {
+  return storage.getItem(unlockStorageKey(binId)) === hash;
+}
+
+export function rememberUnlock(binId: string, hash: string, storage: UnlockStorage): void {
+  storage.setItem(unlockStorageKey(binId), hash);
 }
 
 async function deriveHash(password: string, salt: string, iterations: number): Promise<string> {

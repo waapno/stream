@@ -18,9 +18,12 @@ also deploys the chat relay to Cloudflare Workers; it does not move the website 
 The app reads the record using the read-only key and verifies the password with PBKDF2-SHA256. The
 key is included in the public static app bundle because browser code must use it; only use a key
 restricted to read this bin. The password field allows browser password managers to save and
-autofill the password. Saving and syncing between mobile and PC depends on the browser's password
-manager and its sync settings; the app itself does not store the raw password. A page reload still
-requires unlocking again.
+autofill the password; their syncing between mobile and PC depends on the browser's password manager
+and its sync settings. Separately, after the first successful unlock, the app remembers that browser
+locally and skips the password prompt on later loads. It stores only a marker tied to the current
+verifier hash, not the raw password. Each browser/profile must be unlocked once. The app asks again
+if the verifier changes or that browser's site data is cleared. Private-browsing settings may
+prevent this local storage.
 
 ## Security limits
 

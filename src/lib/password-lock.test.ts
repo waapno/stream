@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createPasswordRecord, parsePasswordRecord, verifyPassword } from "./password-lock";
+import {
+  createPasswordRecord,
+  isUnlockRemembered,
+  parsePasswordRecord,
+  rememberUnlock,
+  verifyPassword,
+} from "./password-lock";
 
 describe("password lock", () => {
   it("parses JSONBin records and verifies correct and incorrect passwords", async () => {
@@ -22,5 +28,20 @@ describe("password lock", () => {
         },
       }),
     ).toThrow("Záznam hesla v JSONBin má neplatný formát.");
+  });
+
+  it("remembers access per bin and invalidates it when the verifier changes", () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    };
+
+    rememberUnlock("my-bin", "current-verifier", storage);
+
+    expect(isUnlockRemembered("my-bin", "current-verifier", storage)).toBe(true);
+    expect(isUnlockRemembered("my-bin", "rotated-verifier", storage)).toBe(false);
+    expect(isUnlockRemembered("other-bin", "current-verifier", storage)).toBe(false);
+    expect([...values.values()]).toEqual(["current-verifier"]);
   });
 });
