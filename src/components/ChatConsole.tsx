@@ -21,6 +21,8 @@ import {
   Copy,
   ExternalLink,
   MonitorPlay,
+  Share2,
+  Upload,
 } from "lucide-react";
 import { isCommand, isIgnored, makeDedupe, parseRules } from "@/lib/filter";
 import { loadHistory, saveHistory, clearHistory } from "@/lib/history";
@@ -46,6 +48,7 @@ import { connectKick, parseKick, resolveKick } from "@/lib/kick";
 import { connectYouTube, parseYouTube } from "@/lib/youtube";
 import { relayBase, setRelay } from "@/lib/relay";
 import { setKeepAlive, kickKeepAlive, type KeepAlive } from "@/lib/keepalive";
+import { buildOverlayUrl } from "@/lib/overlay";
 import {
   DEFAULT_PREFS,
   EMPTY,
@@ -58,6 +61,8 @@ import {
   type Prefs,
   type Profile,
   type State,
+  parseSettingsBundle,
+  serializeSettingsBundle,
 } from "@/lib/profiles";
 
 const MAX = 200;
@@ -542,6 +547,8 @@ function SettingsPanel({
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [transferMsg, setTransferMsg] = useState("");
+  const settingsFileRef = useRef<HTMLInputElement>(null);
   const src = detect(link);
 
   const addChat = async () => {
@@ -596,6 +603,48 @@ function SettingsPanel({
       const profiles = s.profiles.filter((p) => p.id !== id);
       return { ...s, profiles, active: s.active === id ? (profiles[0]?.id ?? null) : s.active };
     });
+  const exportSettings = async () => {
+    const file = new File([serializeSettingsBundle(st)], "chat-console-settings.json", {
+      type: "application/json",
+    });
+    if (navigator.share && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: "Nastavení Chat Console" });
+        setTransferMsg("Soubor s nastavením je připraven ke sdílení.");
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") return;
+      }
+    }
+
+    const url = URL.createObjectURL(file);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = file.name;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTransferMsg("Soubor stažen. Můžeš ho bezpečně poslat a importovat v telefonu.");
+  };
+  const importSettings = async (file?: File) => {
+    if (!file) return;
+    try {
+      const imported = parseSettingsBundle(await file.text());
+      if (
+        !window.confirm(
+          "Import nahradí profily a adresu relaye na tomto zařízení. Autorizace účtů se nepřenáší. Pokračovat?",
+        )
+      )
+        return;
+      setSt(imported);
+      setTransferMsg(
+        "Nastavení importováno. Kick a Twitch autorizuj samostatně na tomto zařízení.",
+      );
+    } catch (error) {
+      setTransferMsg(
+        error instanceof Error ? error.message : "Soubor nastavení se nepodařilo načíst.",
+      );
+    }
+  };
 
   const Toggle = ({ k, label }: { k: "vibrate" | "sound" | "big"; label: string }) => (
     <button onClick={() => setPrefs({ [k]: !prefs[k] })} className="toggle-row">
@@ -853,6 +902,40 @@ function SettingsPanel({
             Nech prázdné, pokud nevíš. Twitch jde napřímo, Kick a YouTube čte appka přes svůj
             server.
           </p>
+        </section>
+
+        <section className="space-y-3">
+          <h3 className="section-title">Přenos nastavení na jiné zařízení</h3>
+          <p className="hint">
+            Sdílej nebo stáhni soubor a importuj ho v telefonu. Import nahradí místní profily a
+            adresu relaye. Přístupové tokeny ani Client Secret se nepřenášejí; Kick a Twitch
+            autorizuj zvlášť na každém zařízení. Soubor obsahuje i vlastní URL alertů a zkratek,
+            proto ho posílej jen soukromě.
+          </p>
+          <div className="flex gap-2">
+            <button className="btn-soft flex-1" onClick={() => void exportSettings()}>
+              <Share2 /> Sdílet nastavení
+            </button>
+            <button className="btn-soft flex-1" onClick={() => settingsFileRef.current?.click()}>
+              <Upload /> Importovat soubor
+            </button>
+          </div>
+          <input
+            ref={settingsFileRef}
+            className="sr-only"
+            type="file"
+            accept=".json,application/json"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              void importSettings(file);
+            }}
+          />
+          {transferMsg && (
+            <p className="hint" role="status">
+              {transferMsg}
+            </p>
+          )}
         </section>
       </div>
     </div>
@@ -1138,7 +1221,7 @@ function ObsSource({
   const url =
     typeof window === "undefined"
       ? ""
-      : `${location.origin}${BASE.replace(/\/$/, "")}/overlay?${q}`;
+      : buildOverlayUrl(BASE, import.meta.env["VITE_STATIC"] === "1", location.href, q);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);

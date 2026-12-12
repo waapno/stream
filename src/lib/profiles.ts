@@ -46,6 +46,145 @@ export const DEFAULT_PREFS: Prefs = {
 export const EMPTY: State = { active: null, profiles: [], relay: "" };
 export const STORE = "scc.state.v2";
 const LEGACY = "scc.cfg.v1";
+const SHARE_FORMAT = "stream-chat-settings";
+const SHARE_VERSION = 1;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function isSafeLinkUrl(value: string) {
+  const scheme = value.match(/^\s*([a-z][a-z\d+.-]*):/i)?.[1]?.toLowerCase();
+  return !scheme || !["javascript", "data", "vbscript", "file", "blob"].includes(scheme);
+}
+
+function isLinkList(value: unknown): value is Link[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= 20 &&
+    value.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item["label"] === "string" &&
+        item["label"].length <= 200 &&
+        typeof item["url"] === "string" &&
+        item["url"].length <= 4000 &&
+        isSafeLinkUrl(item["url"]),
+    )
+  );
+}
+
+function isPrefs(value: unknown): value is Prefs {
+  if (!isRecord(value)) return false;
+  return (
+    (value["alert"] === "off" || value["alert"] === "mentions" || value["alert"] === "all") &&
+    typeof value["vibrate"] === "boolean" &&
+    typeof value["sound"] === "boolean" &&
+    typeof value["big"] === "boolean" &&
+    typeof value["keywords"] === "string" &&
+    isLinkList(value["shortcuts"]) &&
+    isLinkList(value["overlays"]) &&
+    typeof value["showOverlays"] === "boolean" &&
+    (value["keepAlive"] === "off" || value["keepAlive"] === "tab" || value["keepAlive"] === "bt") &&
+    typeof value["ignore"] === "string" &&
+    typeof value["scenes"] === "string" &&
+    typeof value["ovCmd"] === "boolean" &&
+    typeof value["ovFs"] === "number" &&
+    Number.isFinite(value["ovFs"]) &&
+    typeof value["ovFade"] === "number" &&
+    Number.isFinite(value["ovFade"])
+  );
+}
+
+export function serializeSettingsBundle(state: State): string {
+  const prefKeys = Object.keys(DEFAULT_PREFS) as (keyof Prefs)[];
+  return JSON.stringify(
+    {
+      format: SHARE_FORMAT,
+      version: SHARE_VERSION,
+      state: {
+        active: state.active,
+        relay: state.relay,
+        profiles: state.profiles.map((profile) => ({
+          id: profile.id,
+          name: profile.name,
+          chats: profile.chats,
+          prefs: Object.fromEntries(prefKeys.map((key) => [key, profile.prefs[key]])),
+        })),
+      },
+    },
+    null,
+    2,
+  );
+}
+
+export function parseSettingsBundle(contents: string): State {
+  let bundle: unknown;
+  try {
+    bundle = JSON.parse(contents);
+  } catch {
+    throw new Error("Soubor nemá platný formát JSON.");
+  }
+  if (!isRecord(bundle) || bundle["format"] !== SHARE_FORMAT || bundle["version"] !== SHARE_VERSION)
+    throw new Error("Soubor není podporovaný export nastavení.");
+
+  const rawState = bundle["state"];
+  if (
+    !isRecord(rawState) ||
+    !Array.isArray(rawState["profiles"]) ||
+    rawState["profiles"].length > 100 ||
+    typeof rawState["relay"] !== "string" ||
+    rawState["relay"].length > 2000 ||
+    (rawState["active"] !== null && typeof rawState["active"] !== "string")
+  ) {
+    throw new Error("Soubor nastavení je poškozený.");
+  }
+
+  const prefKeys = Object.keys(DEFAULT_PREFS) as (keyof Prefs)[];
+  const profiles = rawState["profiles"].map((item): Profile => {
+    if (
+      !isRecord(item) ||
+      typeof item["id"] !== "string" ||
+      !item["id"] ||
+      item["id"].length > 128 ||
+      typeof item["name"] !== "string" ||
+      item["name"].length > 200 ||
+      !Array.isArray(item["chats"]) ||
+      item["chats"].length > 100 ||
+      !item["chats"].every((chat) => typeof chat === "string" && chat.length <= 500)
+    ) {
+      throw new Error("Soubor obsahuje neplatný profil.");
+    }
+
+    const rawPrefs = item["prefs"];
+    if (!isRecord(rawPrefs)) throw new Error("Soubor obsahuje neplatný profil.");
+    const prefs = {
+      ...DEFAULT_PREFS,
+      ...Object.fromEntries(
+        prefKeys.filter((key) => key in rawPrefs).map((key) => [key, rawPrefs[key]]),
+      ),
+    };
+    if (!isPrefs(prefs)) throw new Error("Soubor obsahuje neplatné předvolby.");
+
+    return {
+      id: item["id"],
+      name: item["name"],
+      chats: [...new Set(item["chats"])],
+      prefs,
+    };
+  });
+  if (new Set(profiles.map((profile) => profile.id)).size !== profiles.length)
+    throw new Error("Soubor obsahuje duplicitní profily.");
+
+  const active = rawState["active"];
+  return {
+    active:
+      typeof active === "string" && profiles.some((profile) => profile.id === active)
+        ? active
+        : (profiles[0]?.id ?? null),
+    profiles,
+    relay: rawState["relay"],
+  };
+}
 
 /** Chat key: "twitch:name" | "kick:slug:chatroomId:channelId" | "youtube:@handle|videoId". */
 export function decode(key: string): { p: Platform; name: string; room: number; cid: number } {
