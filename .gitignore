@@ -36,5 +36,6 @@ dist-ssr
 dist-pages
 README.md
 src2/*
+-settings/*
 .lovable/*
 AGENTS.md
