@@ -1,31 +1,38 @@
-# Cloudflare Access deployment
+# GitHub Pages password gate
 
-The GitHub Pages site is public. Do not use a client-side PIN or a hash embedded in the app as an
-access control; visitors can remove it or inspect the bundle. This project deploys its protected
-production build to Cloudflare Pages instead.
+The site stays hosted on GitHub Pages, with `waapno.siphcf.eu` bound to GitHub Pages. The workflow
+also deploys the chat relay to Cloudflare Workers; it does not move the website or change its DNS.
 
-## Initial setup
+## Configure the JSONBin verifier
 
-1. Ensure the GitHub Actions token has Cloudflare **Workers Scripts: Edit** and **Pages: Write**
-   permissions. The workflow creates the `waapno-stream` Pages project and builds the site, but
-   skips publishing until access is configured.
-2. In Cloudflare **Workers & Pages**, open `waapno-stream` and add `waapno.siphcf.eu` as a custom
-   domain. Point its DNS record to `waapno-stream.pages.dev`; remove the old GitHub Pages A records
-   if Cloudflare reports a conflict.
-3. Enable the Pages **Access policy** for previews. In **Zero Trust → Access → Applications**, edit
-   the generated Pages application so its public hostname protects the production hostname
-   `waapno-stream.pages.dev`, not only the preview wildcard. Re-enable the preview policy if needed.
-4. Create a separate self-hosted Access application for `waapno.siphcf.eu`. Allow only the intended
-   email address and enable the One-time PIN identity provider. Protect both hostnames before
-   publishing.
-5. Add the repository Actions variable `CLOUDFLARE_ACCESS_READY=true`. The next workflow run checks
-   that both hosts redirect unauthenticated requests to Access before it publishes the app.
-6. Verify that an unauthenticated private browser is challenged on both hostnames and that the
-   allowed account can sign in. Only then disable GitHub Pages in the repository settings; otherwise
-   the public `github.io` URL remains a bypass.
-7. Since the app moves from `/stream/` to the domain root, set the Kick application's registered
-   Redirect URL to `https://waapno.siphcf.eu/`.
+1. Create a JSONBin bin containing the password record generated in the next step. Enable read-only
+   access for the bin.
+2. From the repository root, run `node scripts/create-password-record.mjs` in an interactive
+   terminal. Enter a password of at least 12 characters twice, then copy the printed JSON into the
+   bin. Prefer a long, unique passphrase.
+3. Add the bin ID as the GitHub Actions variable `JSONBIN_BIN_ID` and its read-only access key as
+   the Actions secret `JSONBIN_READ_KEY`.
+4. The Pages workflow checks that both values exist, builds the JSONBin gate, and deploys to
+   GitHub Pages. If either value is missing, deployment stops and the previous site remains live.
 
-The PWA uses `standalone` display mode and app icons sized for installation. Install it from the
-browser prompt or menu to hide the address bar. On iPhone/iPad, use Safari's **Share → Add to Home
-Screen** flow. A normal browser tab cannot reliably hide its URL bar across mobile browsers.
+The app reads the record using the read-only key and verifies the password with PBKDF2-SHA256. The
+key is included in the public static app bundle because browser code must use it; only use a key
+restricted to read this bin. The password field allows browser password managers to save and
+autofill the password. Saving and syncing between mobile and PC depends on the browser's password
+manager and its sync settings; the app itself does not store the raw password. A page reload still
+requires unlocking again.
+
+## Security limits
+
+This is a convenience lock, not strong access control. GitHub Pages serves the app and JavaScript
+publicly. Visitors can inspect or change the client-side code, fetch the verifier, and attempt
+offline password guesses. The lock can discourage casual access, but cannot protect private data
+or meet the earlier requirement that access must not be bypassable by editing HTML.
+
+For real access control, use Cloudflare Access in front of a Cloudflare-hosted site. That requires
+moving the website off GitHub Pages and changing the custom-domain binding; GitHub Pages and
+Cloudflare Pages cannot both serve the same custom domain at once.
+
+The PWA still uses `standalone` display mode and app icons sized for installation. Install it from
+the browser prompt or menu to hide the address bar. On iPhone/iPad, use Safari's **Share → Add to
+Home Screen** flow. A normal browser tab cannot reliably hide its URL bar across mobile browsers.

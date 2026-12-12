@@ -1,6 +1,6 @@
-# Builds and deploys the Cloudflare relay and static app to Cloudflare Pages.
-# Settings -> Secrets and variables -> Actions -> Secrets:
-# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+# Builds the Cloudflare relay and publishes the static app to GitHub Pages.
+# Settings -> Secrets and variables -> Actions: JSONBIN_BIN_ID variable and
+# JSONBIN_READ_KEY secret (read-only access to the password-verifier bin).
 name: Deploy Stream Chat Console
 on:
   push:
@@ -8,6 +8,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  pages: write
+  id-token: write
 concurrency:
   group: pages
   cancel-in-progress: true
@@ -46,53 +48,55 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile || bun install
-      - name: Ensure Cloudflare Pages project exists
+      - name: Check password lock configuration
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          JSONBIN_BIN_ID: ${{ vars.JSONBIN_BIN_ID }}
+          JSONBIN_READ_KEY: ${{ secrets.JSONBIN_READ_KEY }}
         run: |
-          api_url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects"
-          if ! curl --fail --silent --show-error --output /tmp/pages-projects.json \
-            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api_url"; then
-            cat /tmp/pages-projects.json >&2
+          test -n "$JSONBIN_BIN_ID" || { echo "::error::Missing Actions variable JSONBIN_BIN_ID"; exit 1; }
+          test -n "$JSONBIN_READ_KEY" || { echo "::error::Missing Actions secret JSONBIN_READ_KEY"; exit 1; }
+      - name: Verify JSONBin password record
+        env:
+          JSONBIN_BIN_ID: ${{ vars.JSONBIN_BIN_ID }}
+          JSONBIN_READ_KEY: ${{ secrets.JSONBIN_READ_KEY }}
+        run: |
+          record_file="$(mktemp)"
+          trap 'rm -f "$record_file"' EXIT
+          if ! curl --fail --silent --show-error --output "$record_file" \
+            --header "X-Access-Key: $JSONBIN_READ_KEY" \
+            "https://api.jsonbin.io/v3/b/$JSONBIN_BIN_ID/latest"; then
+            cat "$record_file" >&2
             exit 1
           fi
-          if ! jq -e --arg name "waapno-stream" 'any(.result[]?; .name == $name)' /tmp/pages-projects.json >/dev/null; then
-            curl --fail --silent --show-error \
-              --request POST "$api_url" \
-              --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-              --header "Content-Type: application/json" \
-              --data '{"name":"waapno-stream","production_branch":"main"}' \
-              --output /dev/null
-          elif [ "$status" != "200" ]; then
-            cat /tmp/pages-project.json >&2
+          if ! jq -e '
+            .record |
+            .version == 1 and
+            .algorithm == "PBKDF2-SHA256" and
+            (.iterations | (type == "number" and . >= 100000 and . <= 1000000)) and
+            (.salt | (type == "string" and test("^[0-9a-fA-F]{32}$"))) and
+            (.hash | (type == "string" and test("^[0-9a-fA-F]{64}$")))
+          ' "$record_file" >/dev/null; then
+            echo "::error::JSONBin record does not match the required password-verifier format."
             exit 1
           fi
       - name: Build static app
         run: bun run build:pages
         env:
           VITE_RELAY_URL: ${{ needs.relay.outputs.relay_url }}
-      - name: Skip publish until Cloudflare Access is configured
-        if: ${{ vars.CLOUDFLARE_ACCESS_READY != 'true' }}
-        run: |
-          echo "::notice::Cloudflare Pages project prepared; configure Access and set repository variable CLOUDFLARE_ACCESS_READY=true before publishing."
-      - name: Verify Access protects production hostnames
-        if: ${{ vars.CLOUDFLARE_ACCESS_READY == 'true' }}
-        run: |
-          for url in "https://waapno-stream.pages.dev/" "https://waapno.siphcf.eu/"; do
-            response="$(curl --silent --show-error --output /dev/null --max-time 20 \
-              --user-agent 'StreamChatAccessProbe/1.0' \
-              --write-out '%{http_code} %{redirect_url}' "$url")"
-            status="${response%% *}"
-            redirect="${response#* }"
-            if [ "$status" != "302" ] || [[ "$redirect" != *"/cdn-cgi/access/login"* ]]; then
-              echo "::error::Access is not protecting $url (HTTP $status). Publishing is blocked."
-              exit 1
-            fi
-          done
-      - name: Deploy static app to Cloudflare Pages
-        if: ${{ vars.CLOUDFLARE_ACCESS_READY == 'true' }}
-        run: bunx wrangler pages deploy dist-pages --project-name=waapno-stream --branch=main
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VITE_SECURITY_MODE: jsonbin
+          VITE_JSONBIN_BIN_ID: ${{ vars.JSONBIN_BIN_ID }}
+          VITE_JSONBIN_READ_KEY: ${{ secrets.JSONBIN_READ_KEY }}
+      - run: cp dist-pages/index.html dist-pages/404.html && touch dist-pages/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
