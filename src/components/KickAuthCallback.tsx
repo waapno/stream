@@ -27,7 +27,12 @@ export function KickAuthCallback() {
         client_secret: acc.kick.clientSecret,
       });
       if (!t.access_token) {
-        setMsg("Kick token se nepodařilo získat. Zkontroluj Client ID, Secret a Redirect URL.");
+        const detail = t.error_description ?? t.error;
+        setMsg(
+          detail
+            ? `Kick token se nepodařilo získat: ${detail}`
+            : "Kick token se nepodařilo získat. Zkontroluj Client ID, Secret a Redirect URL.",
+        );
         return;
       }
       sessionStorage.removeItem("scc.kick.pkce");

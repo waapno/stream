@@ -3,7 +3,7 @@ const UA =
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
@@ -31,6 +31,58 @@ function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
+}
+
+const KICK_TOKEN_FIELDS = [
+  "grant_type",
+  "code",
+  "code_verifier",
+  "redirect_uri",
+  "client_id",
+  "client_secret",
+  "refresh_token",
+] as const;
+
+async function handleKickToken(request: Request) {
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || Array.isArray(body)) return json({ error: "bad request" }, 400);
+
+  const grantType = body["grant_type"];
+  if (grantType !== "authorization_code" && grantType !== "refresh_token") {
+    return json({ error: "bad grant type" }, 400);
+  }
+
+  const required =
+    grantType === "authorization_code"
+      ? ["code", "code_verifier", "redirect_uri", "client_id", "client_secret"]
+      : ["refresh_token", "client_id", "client_secret"];
+  const isValidField = (field: string) => {
+    const value = body[field];
+    return typeof value === "string" && value.length > 0 && value.length < 2000;
+  };
+  if (!required.every(isValidField)) {
+    return json({ error: "missing token fields" }, 400);
+  }
+
+  const form = new URLSearchParams();
+  for (const field of KICK_TOKEN_FIELDS) {
+    const value = body[field];
+    if (typeof value === "string" && value.length < 2000) form.set(field, value);
+  }
+
+  const response = await fetch("https://id.kick.com/oauth/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form,
+  });
+  return new Response(await response.text(), {
+    status: response.status,
+    headers: {
+      ...CORS,
+      "Content-Type": response.headers.get("Content-Type") ?? "application/json",
+      "Cache-Control": "no-store",
+    },
   });
 }
 
@@ -405,6 +457,10 @@ export default {
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS });
+    }
+    if (url.pathname === "/api/kick-token") {
+      if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
+      return handleKickToken(request);
     }
     if (request.method !== "GET") {
       return json({ error: "method not allowed" }, 405);

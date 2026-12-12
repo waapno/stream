@@ -110,7 +110,13 @@ export async function startKickLogin(clientId: string) {
   });
   location.href = `https://id.kick.com/oauth/authorize?${q}`;
 }
-type Tok = { access_token?: string; refresh_token?: string; expires_in?: number; error?: string };
+type Tok = {
+  access_token?: string;
+  refresh_token?: string;
+  expires_in?: number;
+  error?: string;
+  error_description?: string;
+};
 export async function kickToken(body: Record<string, string>): Promise<Tok> {
   const r = await fetch(relayUrl("/api/kick-token"), {
     method: "POST",
