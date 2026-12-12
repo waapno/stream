@@ -23,6 +23,8 @@ import {
   MonitorPlay,
   Share2,
   Upload,
+  Flashlight,
+  FlashlightOff,
 } from "lucide-react";
 import { isCommand, isIgnored, makeDedupe, parseRules } from "@/lib/filter";
 import { loadHistory, saveHistory, clearHistory } from "@/lib/history";
@@ -49,6 +51,7 @@ import { connectYouTube, parseYouTube } from "@/lib/youtube";
 import { relayBase, setRelay } from "@/lib/relay";
 import { setKeepAlive, kickKeepAlive, type KeepAlive } from "@/lib/keepalive";
 import { buildOverlayUrl } from "@/lib/overlay";
+import { createSettingsExport, parseSettingsExport } from "@/lib/settings-transfer";
 import {
   DEFAULT_PREFS,
   EMPTY,
@@ -61,8 +64,6 @@ import {
   type Prefs,
   type Profile,
   type State,
-  parseSettingsBundle,
-  serializeSettingsBundle,
 } from "@/lib/profiles";
 
 const MAX = 200;
@@ -111,6 +112,9 @@ export function ChatConsole() {
   const [statuses, setStatuses] = useState<Record<string, Status>>({});
   const [open, setOpen] = useState(false);
   const [wake, setWake] = useState(false);
+  const [torch, setTorch] = useState(false);
+  const [torchBusy, setTorchBusy] = useState(false);
+  const [torchError, setTorchError] = useState("");
   const [unread, setUnread] = useState(0);
   const [armed, setArmed] = useState(false); // first tap happened -> audio allowed
   const [reloadKey, setReloadKey] = useState(0);
@@ -118,6 +122,8 @@ export function ChatConsole() {
   const stick = useRef(true);
   const swRef = useRef<ServiceWorkerRegistration | null>(null);
   const wakeRef = useRef<WakeLockSentinel | null>(null);
+  const torchStreamRef = useRef<MediaStream | null>(null);
+  const torchRequestRef = useRef(0);
 
   const profile = st.profiles.find((p) => p.id === st.active) ?? null;
   const prefs = profile?.prefs ?? DEFAULT_PREFS;
@@ -126,6 +132,16 @@ export function ChatConsole() {
   const title = profile?.name ?? "Chat Console";
   const titleRef = useRef(title);
   titleRef.current = title;
+  const activeProfileRef = useRef(st.active);
+  activeProfileRef.current = st.active;
+  const previousProfileRef = useRef(st.active);
+  const stopTorch = useCallback(() => {
+    torchRequestRef.current += 1;
+    if (!torchStreamRef.current) return;
+    torchStreamRef.current.getTracks().forEach((track) => track.stop());
+    torchStreamRef.current = null;
+    setTorch(false);
+  }, []);
 
   useEffect(() => {
     setSt(load((k) => localStorage.getItem(k)));
@@ -143,6 +159,18 @@ export function ChatConsole() {
   useEffect(() => {
     setRelay(st.relay);
   }, [st.relay]);
+  useEffect(() => {
+    const profileChanged = previousProfileRef.current !== st.active;
+    previousProfileRef.current = st.active;
+    if (!prefs.showFlashlightShortcut || profileChanged) stopTorch();
+  }, [prefs.showFlashlightShortcut, st.active, stopTorch]);
+  useEffect(
+    () => () => {
+      torchRequestRef.current += 1;
+      torchStreamRef.current?.getTracks().forEach((track) => track.stop());
+    },
+    [],
+  );
 
   const setPrefs = (p: Partial<Prefs>) =>
     setSt((s) => ({
@@ -272,6 +300,63 @@ export function ChatConsole() {
       setPrefs({ alert: "mentions" });
     } else setPrefs({ alert: "off" });
   };
+  const toggleTorch = async () => {
+    setTorchError("");
+    if (torchBusy) return;
+    if (torchStreamRef.current) {
+      stopTorch();
+      return;
+    }
+    const startingProfile = activeProfileRef.current;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setTorchError("Svítilna není v tomto prohlížeči dostupná.");
+      return;
+    }
+
+    const requestId = ++torchRequestRef.current;
+    let stream: MediaStream | null = null;
+    setTorchBusy(true);
+    const wasCancelled = () =>
+      requestId !== torchRequestRef.current ||
+      activeProfileRef.current !== startingProfile ||
+      !prefsRef.current.showFlashlightShortcut;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+        },
+      });
+      if (wasCancelled()) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const track = stream.getVideoTracks()[0];
+      if (!track) throw new Error("Nebyla nalezena kamera.");
+      const capabilities = track.getCapabilities() as MediaTrackCapabilities & { torch?: boolean };
+      if (!capabilities.torch) throw new Error("Toto zařízení nebo prohlížeč nepodporuje blesk.");
+      const constraints = { advanced: [{ torch: true }] } as MediaTrackConstraints & {
+        advanced: (MediaTrackConstraintSet & { torch: boolean })[];
+      };
+      await track.applyConstraints(constraints);
+      if (wasCancelled()) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      torchStreamRef.current = stream;
+      setTorch(true);
+    } catch (error) {
+      stream?.getTracks().forEach((track) => track.stop());
+      if (!wasCancelled())
+        setTorchError(
+          `Svítilnu se nepodařilo zapnout: ${error instanceof Error ? error.message : String(error)}`,
+        );
+    } finally {
+      setTorchBusy(false);
+    }
+  };
 
   const onScroll = () => {
     const el = listRef.current!;
@@ -342,6 +427,20 @@ export function ChatConsole() {
         >
           <Sun />
         </button>
+        {prefs.showFlashlightShortcut && (
+          <button
+            className="btn-icon"
+            data-on={torch}
+            disabled={torchBusy}
+            onClick={() => void toggleTorch()}
+            aria-label={
+              torchBusy ? "Zapínání svítilny" : torch ? "Vypnout svítilnu" : "Zapnout svítilnu"
+            }
+            title="Svítilna"
+          >
+            {torch ? <FlashlightOff /> : <Flashlight />}
+          </button>
+        )}
         <button className="btn-icon" onClick={() => setOpen(true)} aria-label="Nastavení">
           <Settings />
         </button>
@@ -356,6 +455,11 @@ export function ChatConsole() {
         <button className="tap-banner" onClick={() => setArmed(true)}>
           <Volume2 className="size-5" /> Klepni pro spuštění zvuku alertů
         </button>
+      )}
+      {torchError && (
+        <p role="alert" className="tap-banner">
+          {torchError}
+        </p>
       )}
 
       {prefs.overlays.length > 0 && (
@@ -548,6 +652,8 @@ function SettingsPanel({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [transferMsg, setTransferMsg] = useState("");
+  const [includeAuth, setIncludeAuth] = useState(false);
+  const [transferPassphrase, setTransferPassphrase] = useState("");
   const settingsFileRef = useRef<HTMLInputElement>(null);
   const src = detect(link);
 
@@ -604,41 +710,69 @@ function SettingsPanel({
       return { ...s, profiles, active: s.active === id ? (profiles[0]?.id ?? null) : s.active };
     });
   const exportSettings = async () => {
-    const file = new File([serializeSettingsBundle(st)], "chat-console-settings.json", {
-      type: "application/json",
-    });
-    if (navigator.share && navigator.canShare?.({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: "Nastavení Chat Console" });
-        setTransferMsg("Soubor s nastavením je připraven ke sdílení.");
-        return;
-      } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") return;
+    try {
+      const contents = await createSettingsExport(
+        st,
+        includeAuth ? loadAccounts() : undefined,
+        includeAuth ? transferPassphrase : undefined,
+      );
+      const file = new File([contents], "chat-console-settings.json", {
+        type: "application/json",
+      });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: "Nastavení Chat Console" });
+          setTransferMsg("Soubor s nastavením je připraven ke sdílení.");
+          return;
+        } catch (error) {
+          if (error instanceof Error && error.name === "AbortError") return;
+        }
       }
-    }
 
-    const url = URL.createObjectURL(file);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = file.name;
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setTransferMsg("Soubor stažen. Můžeš ho bezpečně poslat a importovat v telefonu.");
+      const url = URL.createObjectURL(file);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = file.name;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setTransferMsg("Soubor stažen. Můžeš ho bezpečně poslat a importovat v telefonu.");
+    } catch (error) {
+      setTransferMsg(
+        error instanceof Error ? error.message : "Export nastavení se nepodařilo vytvořit.",
+      );
+    }
   };
   const importSettings = async (file?: File) => {
     if (!file) return;
     try {
-      const imported = parseSettingsBundle(await file.text());
+      const imported = await parseSettingsExport(
+        await file.text(),
+        includeAuth,
+        transferPassphrase,
+      );
+      const authChange = imported.accounts
+        ? "Zašifrovaná autorizace v souboru nahradí místní autorizaci."
+        : imported.hasAuth
+          ? "Autorizace v souboru je zašifrovaná, ale volba importu autorizace je vypnutá; místní autorizace zůstane zachována."
+          : "Místní autorizace zůstane zachována.";
       if (
         !window.confirm(
-          "Import nahradí profily a adresu relaye na tomto zařízení. Autorizace účtů se nepřenáší. Pokračovat?",
+          `Import nahradí profily a adresu relaye na tomto zařízení. ${authChange} Pokračovat?`,
         )
       )
         return;
-      setSt(imported);
+      localStorage.setItem(STORE, JSON.stringify(imported.state));
+      if (imported.accounts) saveAccounts(imported.accounts);
+      setSt(imported.state);
+      setTransferPassphrase("");
       setTransferMsg(
-        "Nastavení importováno. Kick a Twitch autorizuj samostatně na tomto zařízení.",
+        imported.accounts
+          ? "Nastavení i autorizace importovány. Aplikace se obnoví."
+          : imported.hasAuth
+            ? "Nastavení importováno; autorizace zůstala nedotčená."
+            : "Nastavení importováno; místní autorizace zůstala zachována.",
       );
+      if (imported.accounts) window.setTimeout(() => window.location.reload(), 300);
     } catch (error) {
       setTransferMsg(
         error instanceof Error ? error.message : "Soubor nastavení se nepodařilo načíst.",
@@ -882,6 +1016,23 @@ function SettingsPanel({
             <WriteAccounts />
 
             <section className="space-y-3">
+              <h3 className="section-title">Rychlé ovládání</h3>
+              <button
+                onClick={() => setPrefs({ showFlashlightShortcut: !prefs.showFlashlightShortcut })}
+                className="toggle-row"
+              >
+                Svítilna v horním panelu
+                <span className="toggle-track" data-on={prefs.showFlashlightShortcut}>
+                  <span className="toggle-knob" />
+                </span>
+              </button>
+              <p className="hint">
+                Volitelná zkratka pro svítilnu telefonu. Při použití si prohlížeč vyžádá přístup ke
+                kameře; video se nikam neposílá.
+              </p>
+            </section>
+
+            <section className="space-y-3">
               <h3 className="section-title">Zkratky dole</h3>
               <LinkList
                 items={prefs.shortcuts}
@@ -908,10 +1059,31 @@ function SettingsPanel({
           <h3 className="section-title">Přenos nastavení na jiné zařízení</h3>
           <p className="hint">
             Sdílej nebo stáhni soubor a importuj ho v telefonu. Import nahradí místní profily a
-            adresu relaye. Přístupové tokeny ani Client Secret se nepřenášejí; Kick a Twitch
-            autorizuj zvlášť na každém zařízení. Soubor obsahuje i vlastní URL alertů a zkratek,
-            proto ho posílej jen soukromě.
+            adresu relaye. Autorizaci lze volitelně zahrnout šifrovanou heslem. Heslo se do souboru
+            neukládá, předej ho jiným kanálem. Soubor obsahuje i vlastní URL alertů a zkratek, proto
+            ho posílej jen soukromě.
           </p>
+          <label className="toggle-row">
+            <span>Zahrnout/importovat autorizaci účtů</span>
+            <input
+              type="checkbox"
+              checked={includeAuth}
+              onChange={(event) => setIncludeAuth(event.currentTarget.checked)}
+            />
+          </label>
+          {includeAuth && (
+            <label className="block space-y-2">
+              <span className="hint">Heslo k šifrování autorizace (alespoň 12 znaků)</span>
+              <input
+                className="field"
+                type="password"
+                autoComplete="new-password"
+                value={transferPassphrase}
+                onChange={(event) => setTransferPassphrase(event.currentTarget.value)}
+                placeholder="Zadej silné heslo"
+              />
+            </label>
+          )}
           <div className="flex gap-2">
             <button className="btn-soft flex-1" onClick={() => void exportSettings()}>
               <Share2 /> Sdílet nastavení
@@ -920,6 +1092,11 @@ function SettingsPanel({
               <Upload /> Importovat soubor
             </button>
           </div>
+          {transferMsg && (
+            <p className="hint" role="status">
+              {transferMsg}
+            </p>
+          )}
           <input
             ref={settingsFileRef}
             className="sr-only"

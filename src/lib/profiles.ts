@@ -9,6 +9,7 @@ export type Prefs = {
   vibrate: boolean;
   sound: boolean;
   big: boolean;
+  showFlashlightShortcut: boolean;
   keywords: string;
   shortcuts: Link[];
   overlays: Link[];
@@ -29,6 +30,7 @@ export const DEFAULT_PREFS: Prefs = {
   vibrate: true,
   sound: true,
   big: true,
+  showFlashlightShortcut: false,
   keywords: "",
   shortcuts: [
     { label: "OBS Blade", url: "intent://#Intent;package=com.kounex.obs_blade;end" },
@@ -80,6 +82,7 @@ function isPrefs(value: unknown): value is Prefs {
     typeof value["vibrate"] === "boolean" &&
     typeof value["sound"] === "boolean" &&
     typeof value["big"] === "boolean" &&
+    typeof value["showFlashlightShortcut"] === "boolean" &&
     typeof value["keywords"] === "string" &&
     isLinkList(value["shortcuts"]) &&
     isLinkList(value["overlays"]) &&

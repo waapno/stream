@@ -292,9 +292,16 @@ html.obs-overlay body {
 }
 .ov-msg {
   @apply rounded-lg px-3 py-1.5 leading-snug;
-  background: oklch(0.14 0.004 260 / 0.72);
-  color: var(--foreground);
-  text-shadow: 0 1px 2px oklch(0 0 0 / 0.8);
+  background: transparent;
+  color: #fff;
+  -webkit-text-stroke: 0.75px rgb(0 0 0 / 95%);
+  paint-order: stroke fill;
+  text-shadow:
+    0 2px 3px rgb(0 0 0 / 100%),
+    1px 0 1px rgb(0 0 0 / 100%),
+    -1px 0 1px rgb(0 0 0 / 100%),
+    0 1px 1px rgb(0 0 0 / 100%),
+    0 -1px 1px rgb(0 0 0 / 100%);
   animation: ov-in 0.25s ease-out;
   transition: opacity 0.6s;
 }
@@ -306,14 +313,17 @@ html.obs-overlay body {
 }
 .ov-user::after {
   content: ":";
-  color: var(--muted-foreground);
+  color: #fff;
 }
 .ov-text {
   word-break: break-word;
 }
 .ov-empty {
   @apply p-6 text-xl font-bold;
-  color: var(--foreground);
+  color: #fff;
+  -webkit-text-stroke: 0.75px rgb(0 0 0 / 95%);
+  paint-order: stroke fill;
+  text-shadow: 0 2px 3px rgb(0 0 0 / 100%);
 }
 @keyframes ov-in {
   from {
