@@ -23,6 +23,7 @@ import {
   MonitorPlay,
   Share2,
   Upload,
+  Download,
   Flashlight,
   FlashlightOff,
 } from "lucide-react";
@@ -69,6 +70,10 @@ import {
 const MAX = 200;
 const BASE = (import.meta.env.BASE_URL as string | undefined) ?? "/";
 const TAG: Record<Platform, string> = { twitch: "T", kick: "K", youtube: "Y" };
+type InstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: string }>;
+};
 
 let audioCtx: AudioContext | null = null;
 function beep() {
@@ -115,6 +120,9 @@ export function ChatConsole() {
   const [torch, setTorch] = useState(false);
   const [torchBusy, setTorchBusy] = useState(false);
   const [torchError, setTorchError] = useState("");
+  const [canInstallPwa, setCanInstallPwa] = useState(false);
+  const [pwaInstalled, setPwaInstalled] = useState(false);
+  const [installMessage, setInstallMessage] = useState("");
   const [unread, setUnread] = useState(0);
   const [armed, setArmed] = useState(false); // first tap happened -> audio allowed
   const [reloadKey, setReloadKey] = useState(0);
@@ -124,6 +132,7 @@ export function ChatConsole() {
   const wakeRef = useRef<WakeLockSentinel | null>(null);
   const torchStreamRef = useRef<MediaStream | null>(null);
   const torchRequestRef = useRef(0);
+  const installPromptRef = useRef<InstallPromptEvent | null>(null);
 
   const profile = st.profiles.find((p) => p.id === st.active) ?? null;
   const prefs = profile?.prefs ?? DEFAULT_PREFS;
@@ -159,6 +168,44 @@ export function ChatConsole() {
   useEffect(() => {
     setRelay(st.relay);
   }, [st.relay]);
+  useEffect(() => {
+    const displayMode = window.matchMedia("(display-mode: standalone)");
+    const updateInstalled = () => {
+      const safariNavigator = navigator as Navigator & { standalone?: boolean };
+      setPwaInstalled(displayMode.matches || safariNavigator.standalone === true);
+    };
+    const beforeInstall = (event: Event) => {
+      event.preventDefault();
+      installPromptRef.current = event as InstallPromptEvent;
+      setCanInstallPwa(true);
+    };
+    const installed = () => {
+      installPromptRef.current = null;
+      setCanInstallPwa(false);
+      setPwaInstalled(true);
+      setInstallMessage(
+        "Aplikace je nainstalovaná. Spusť ji z ikony na ploše pro skrytí adresního řádku.",
+      );
+    };
+
+    updateInstalled();
+    if (typeof displayMode.addEventListener === "function") {
+      displayMode.addEventListener("change", updateInstalled);
+    } else {
+      displayMode.addListener(updateInstalled);
+    }
+    window.addEventListener("beforeinstallprompt", beforeInstall);
+    window.addEventListener("appinstalled", installed);
+    return () => {
+      if (typeof displayMode.removeEventListener === "function") {
+        displayMode.removeEventListener("change", updateInstalled);
+      } else {
+        displayMode.removeListener(updateInstalled);
+      }
+      window.removeEventListener("beforeinstallprompt", beforeInstall);
+      window.removeEventListener("appinstalled", installed);
+    };
+  }, []);
   useEffect(() => {
     const profileChanged = previousProfileRef.current !== st.active;
     previousProfileRef.current = st.active;
@@ -300,6 +347,26 @@ export function ChatConsole() {
       setPrefs({ alert: "mentions" });
     } else setPrefs({ alert: "off" });
   };
+  const installPwa = async () => {
+    const prompt = installPromptRef.current;
+    if (!prompt) return;
+    setInstallMessage("");
+    try {
+      await prompt.prompt();
+      const result = await prompt.userChoice;
+      installPromptRef.current = null;
+      setCanInstallPwa(false);
+      if (result.outcome === "accepted") {
+        setInstallMessage("Instalace spuštěna. Otevři aplikaci z ikony na ploše.");
+      } else {
+        setInstallMessage("Instalaci můžeš spustit později z nabídky prohlížeče.");
+      }
+    } catch (error) {
+      setInstallMessage(
+        error instanceof Error ? error.message : "Instalaci aplikace se nepodařilo spustit.",
+      );
+    }
+  };
   const toggleTorch = async () => {
     setTorchError("");
     if (torchBusy) return;
@@ -386,7 +453,7 @@ export function ChatConsole() {
 
   return (
     <div className="flex h-dvh flex-col bg-background">
-      <header className="flex items-center gap-2 border-b border-border px-3 py-2">
+      <header className="flex items-center gap-2 border-b border-border px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <button
           onClick={() => setOpen(true)}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
@@ -568,6 +635,10 @@ export function ChatConsole() {
           setPrefs={setPrefs}
           reload={() => setReloadKey((k) => k + 1)}
           close={() => setOpen(false)}
+          canInstallPwa={canInstallPwa}
+          pwaInstalled={pwaInstalled}
+          installMessage={installMessage}
+          installPwa={() => void installPwa()}
         />
       )}
     </div>
@@ -639,6 +710,10 @@ function SettingsPanel({
   setPrefs,
   reload,
   close,
+  canInstallPwa,
+  pwaInstalled,
+  installMessage,
+  installPwa,
 }: {
   st: State;
   setSt: React.Dispatch<React.SetStateAction<State>>;
@@ -647,6 +722,10 @@ function SettingsPanel({
   setPrefs: (p: Partial<Prefs>) => void;
   reload: () => void;
   close: () => void;
+  canInstallPwa: boolean;
+  pwaInstalled: boolean;
+  installMessage: string;
+  installPwa: () => void;
 }) {
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
@@ -796,13 +875,41 @@ function SettingsPanel({
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-background">
-      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-background px-4 py-2">
+      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-background px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <h2 className="text-lg font-bold">Nastavení</h2>
         <button className="btn-icon" onClick={close} aria-label="Zavřít">
           <X />
         </button>
       </div>
       <div className="space-y-8 p-4 pb-16">
+        <section className="space-y-3">
+          <h3 className="section-title">Aplikace bez adresního řádku</h3>
+          {pwaInstalled ? (
+            <p className="hint" role="status">
+              Aplikace běží samostatně. Spusť ji z ikony na ploše a adresní řádek se nebude
+              zobrazovat.
+            </p>
+          ) : (
+            <>
+              {canInstallPwa && (
+                <button className="btn-soft w-full" onClick={installPwa}>
+                  <Download /> Instalovat aplikaci
+                </button>
+              )}
+              <p className="hint">
+                Pro skrytí adresního řádku aplikaci nainstaluj na plochu. Na iPhonu otevři stránku v
+                Safari, klepni na Sdílet a zvol Přidat na plochu. Na Androidu použij nabídku
+                prohlížeče a zvol Instalovat aplikaci nebo Přidat na plochu.
+              </p>
+            </>
+          )}
+          {installMessage && (
+            <p className="hint" role="status">
+              {installMessage}
+            </p>
+          )}
+        </section>
+
         <section className="space-y-3">
           <h3 className="section-title">Předvolby kanálů</h3>
           {st.profiles.length > 0 && (
