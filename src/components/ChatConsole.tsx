@@ -24,6 +24,8 @@ import {
   Share2,
   Upload,
   Download,
+  Expand,
+  Minimize2,
   Flashlight,
   FlashlightOff,
 } from "lucide-react";
@@ -733,8 +735,47 @@ function SettingsPanel({
   const [transferMsg, setTransferMsg] = useState("");
   const [includeAuth, setIncludeAuth] = useState(false);
   const [transferPassphrase, setTransferPassphrase] = useState("");
+  const [fullscreen, setFullscreen] = useState(false);
+  const [canFullscreen, setCanFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState("");
   const settingsFileRef = useRef<HTMLInputElement>(null);
   const src = detect(link);
+
+  useEffect(() => {
+    const updateFullscreen = () => setFullscreen(Boolean(document.fullscreenElement));
+    setCanFullscreen(
+      Boolean(
+        document.fullscreenEnabled &&
+        typeof document.documentElement.requestFullscreen === "function",
+      ),
+    );
+    updateFullscreen();
+    document.addEventListener("fullscreenchange", updateFullscreen);
+    return () => document.removeEventListener("fullscreenchange", updateFullscreen);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    setFullscreenError("");
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        const requestFullscreen = document.documentElement.requestFullscreen;
+        if (!requestFullscreen) {
+          setCanFullscreen(false);
+          setFullscreenError("Tento prohlížeč fullscreen režim nepodporuje.");
+          return;
+        }
+        await requestFullscreen.call(document.documentElement, { navigationUI: "hide" });
+      }
+    } catch (error) {
+      setFullscreenError(
+        error instanceof Error
+          ? `Fullscreen se nepodařilo přepnout: ${error.message}`
+          : "Fullscreen se nepodařilo přepnout. Zkus aplikaci nainstalovat na plochu.",
+      );
+    }
+  };
 
   const addChat = async () => {
     if (!src) return;
@@ -883,11 +924,25 @@ function SettingsPanel({
       </div>
       <div className="space-y-8 p-4 pb-16">
         <section className="space-y-3">
-          <h3 className="section-title">Aplikace bez adresního řádku</h3>
+          <h3 className="section-title">Celá obrazovka na telefonu</h3>
+          {canFullscreen && (
+            <button
+              aria-pressed={fullscreen}
+              className="btn-soft w-full"
+              onClick={() => void toggleFullscreen()}
+            >
+              {fullscreen ? <Minimize2 /> : <Expand />}
+              {fullscreen ? "Ukončit celou obrazovku" : "Zapnout celou obrazovku"}
+            </button>
+          )}
+          {fullscreenError && (
+            <p className="text-sm text-destructive" role="alert">
+              {fullscreenError}
+            </p>
+          )}
           {pwaInstalled ? (
             <p className="hint" role="status">
-              Aplikace běží samostatně. Spusť ji z ikony na ploše a adresní řádek se nebude
-              zobrazovat.
+              Aplikace běží nainstalovaná bez adresního řádku.
             </p>
           ) : (
             <>
@@ -897,9 +952,10 @@ function SettingsPanel({
                 </button>
               )}
               <p className="hint">
-                Pro skrytí adresního řádku aplikaci nainstaluj na plochu. Na iPhonu otevři stránku v
-                Safari, klepni na Sdílet a zvol Přidat na plochu. Na Androidu použij nabídku
-                prohlížeče a zvol Instalovat aplikaci nebo Přidat na plochu.
+                Na Androidu můžeš zapnout fullscreen přímo nebo aplikaci nainstalovat. iPhone/iPad v
+                běžném panelu Safari fullscreen nepovoluje; pro skrytí adresního řádku otevři
+                stránku v Safari, klepni na Sdílet a zvol Přidat na plochu. Pak aplikaci spusť z
+                ikony.
               </p>
             </>
           )}

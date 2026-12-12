@@ -33,6 +33,8 @@ For real access control, use Cloudflare Access in front of a Cloudflare-hosted s
 moving the website off GitHub Pages and changing the custom-domain binding; GitHub Pages and
 Cloudflare Pages cannot both serve the same custom domain at once.
 
-The PWA still uses `standalone` display mode and app icons sized for installation. Install it from
-the browser prompt or menu to hide the address bar. On iPhone/iPad, use Safari's **Share → Add to
-Home Screen** flow. A normal browser tab cannot reliably hide its URL bar across mobile browsers.
+Settings includes a fullscreen button where the browser supports the Fullscreen API. On iPhone and
+iPad, a regular Safari tab cannot enter page fullscreen or hide its address bar; install the PWA
+with Safari's **Share → Add to Home Screen** flow instead. Launching the installed app uses the
+`standalone` display mode and hides browser chrome. Android can use the fullscreen button or install
+the app from the browser prompt/menu.
