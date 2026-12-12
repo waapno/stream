@@ -86,6 +86,45 @@ async function handleKickToken(request: Request) {
   });
 }
 
+async function handleKickSend(request: Request) {
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || Array.isArray(body)) return json({ error: "bad request" }, 400);
+
+  const token = body["token"];
+  const broadcasterUserId = Number(body["broadcaster_user_id"]);
+  const content = typeof body["content"] === "string" ? body["content"].trim() : "";
+  if (
+    typeof token !== "string" ||
+    token.length === 0 ||
+    token.length >= 2000 ||
+    !Number.isSafeInteger(broadcasterUserId) ||
+    broadcasterUserId <= 0 ||
+    !content ||
+    content.length > 500 ||
+    new TextEncoder().encode(content).byteLength > 2048
+  ) {
+    return json({ error: "bad request" }, 400);
+  }
+
+  const response = await fetch("https://api.kick.com/public/v1/chat", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ broadcaster_user_id: broadcasterUserId, content, type: "user" }),
+  });
+  return new Response(await response.text(), {
+    status: response.status,
+    headers: {
+      ...CORS,
+      "Content-Type": response.headers.get("Content-Type") ?? "application/json",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
 async function resolveKick(slug: string) {
   const response = await fetch(`https://kick.com/api/v2/channels/${slug}`, {
     headers: { "User-Agent": UA, Accept: "application/json" },
@@ -461,6 +500,10 @@ export default {
     if (url.pathname === "/api/kick-token") {
       if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
       return handleKickToken(request);
+    }
+    if (url.pathname === "/api/kick-send") {
+      if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
+      return handleKickSend(request);
     }
     if (request.method !== "GET") {
       return json({ error: "method not allowed" }, 405);
