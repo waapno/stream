@@ -29,6 +29,7 @@ import {
   Flashlight,
   FlashlightOff,
   ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { isCommand, isIgnored, makeDedupe, parseRules } from "@/lib/filter";
 import { loadHistory, saveHistory, clearHistory } from "@/lib/history";
@@ -132,6 +133,7 @@ export function ChatConsole() {
   const [open, setOpen] = useState(false);
   const [activeView, setActiveView] = useState<"chat" | "control">("chat");
   const [headerVisible, setHeaderVisible] = useState(true);
+  const [bottomVisible, setBottomVisible] = useState(true);
   const [shortcutPaletteOpen, setShortcutPaletteOpen] = useState(false);
   const [wake, setWake] = useState(false);
   const [torch, setTorch] = useState(false);
@@ -150,7 +152,7 @@ export function ChatConsole() {
   const torchStreamRef = useRef<MediaStream | null>(null);
   const torchRequestRef = useRef(0);
   const installPromptRef = useRef<InstallPromptEvent | null>(null);
-  const headerTimerRef = useRef<number | null>(null);
+  const panelsTimerRef = useRef<number | null>(null);
 
   const profile = st.profiles.find((p) => p.id === st.active) ?? null;
   const prefs = profile?.prefs ?? DEFAULT_PREFS;
@@ -230,22 +232,29 @@ export function ChatConsole() {
     if (!prefs.showFlashlightShortcut || profileChanged) stopTorch();
   }, [prefs.showFlashlightShortcut, st.active, stopTorch]);
   useEffect(() => {
-    const revealHeader = () => {
+    const revealPanels = () => {
       setHeaderVisible(true);
-      if (headerTimerRef.current !== null) window.clearTimeout(headerTimerRef.current);
+      setBottomVisible(true);
+      if (panelsTimerRef.current !== null) window.clearTimeout(panelsTimerRef.current);
       if (!open && !shortcutPaletteOpen)
-        headerTimerRef.current = window.setTimeout(() => setHeaderVisible(false), 3500);
+        panelsTimerRef.current = window.setTimeout(() => {
+          setHeaderVisible(false);
+          setBottomVisible(false);
+        }, 3500);
     };
-    window.addEventListener("pointermove", revealHeader);
-    window.addEventListener("pointerdown", revealHeader);
-    window.addEventListener("keydown", revealHeader);
+    window.addEventListener("pointermove", revealPanels);
+    window.addEventListener("pointerdown", revealPanels);
+    window.addEventListener("keydown", revealPanels);
     if (!open && !shortcutPaletteOpen)
-      headerTimerRef.current = window.setTimeout(() => setHeaderVisible(false), 3500);
+      panelsTimerRef.current = window.setTimeout(() => {
+        setHeaderVisible(false);
+        setBottomVisible(false);
+      }, 3500);
     return () => {
-      window.removeEventListener("pointermove", revealHeader);
-      window.removeEventListener("pointerdown", revealHeader);
-      window.removeEventListener("keydown", revealHeader);
-      if (headerTimerRef.current !== null) window.clearTimeout(headerTimerRef.current);
+      window.removeEventListener("pointermove", revealPanels);
+      window.removeEventListener("pointerdown", revealPanels);
+      window.removeEventListener("keydown", revealPanels);
+      if (panelsTimerRef.current !== null) window.clearTimeout(panelsTimerRef.current);
     };
   }, [open, shortcutPaletteOpen]);
   useEffect(
@@ -487,6 +496,9 @@ export function ChatConsole() {
   const noRelay =
     !!import.meta.env["VITE_STATIC"] && !relayBase() && chats.some((c) => decode(c).p !== "twitch");
   const needsTap = !armed && !!profile && (prefs.overlays.length > 0 || prefs.keepAlive !== "off");
+  const hasBottomPanel =
+    activeView === "chat" &&
+    ((profile !== null && chats.length > 0) || (prefs.showShortcuts && prefs.shortcuts.length > 0));
 
   return (
     <div className="flex h-dvh flex-col bg-background">
@@ -624,6 +636,15 @@ export function ChatConsole() {
           {torchError}
         </p>
       )}
+      {hasBottomPanel && !bottomVisible && (
+        <button
+          className="fixed bottom-[max(0.25rem,env(safe-area-inset-bottom))] left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-t-xl border border-b-0 border-border bg-card px-4 py-1 text-xs text-muted-foreground shadow"
+          onClick={() => setBottomVisible(true)}
+          aria-label="Zobrazit spodní panel"
+        >
+          <ChevronUp className="size-4" /> Ovládání
+        </button>
+      )}
 
       {prefs.overlays.length > 0 && (
         <div
@@ -703,31 +724,35 @@ export function ChatConsole() {
             )}
           </main>
 
-          {profile && chats.length > 0 && (
-            <Composer chats={chats} prefs={prefs} onOpenSettings={() => setOpen(true)} />
-          )}
+          {hasBottomPanel && (
+            <div className="chat-bottom-panel" data-visible={bottomVisible}>
+              {profile && chats.length > 0 && (
+                <Composer chats={chats} prefs={prefs} onOpenSettings={() => setOpen(true)} />
+              )}
 
-          {prefs.showShortcuts && prefs.shortcuts.length > 0 && (
-            <nav className="flex gap-2 border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-              {prefs.shortcuts.map((s, i) => (
-                <a
-                  key={i}
-                  href={s.url}
-                  className="btn-dock"
-                  target={s.url.startsWith("http") ? "_blank" : undefined}
-                  rel="noreferrer"
-                >
-                  {/obs/i.test(s.label) ? (
-                    <Clapperboard className="size-5" />
-                  ) : /twitch|kick|youtube/i.test(s.label) ? (
-                    <Tv className="size-5" />
-                  ) : (
-                    <Link2 className="size-5" />
-                  )}
-                  <span className="truncate px-1">{s.label}</span>
-                </a>
-              ))}
-            </nav>
+              {prefs.showShortcuts && prefs.shortcuts.length > 0 && (
+                <nav className="flex gap-2 border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+                  {prefs.shortcuts.map((s, i) => (
+                    <a
+                      key={i}
+                      href={s.url}
+                      className="btn-dock"
+                      target={s.url.startsWith("http") ? "_blank" : undefined}
+                      rel="noreferrer"
+                    >
+                      {/obs/i.test(s.label) ? (
+                        <Clapperboard className="size-5" />
+                      ) : /twitch|kick|youtube/i.test(s.label) ? (
+                        <Tv className="size-5" />
+                      ) : (
+                        <Link2 className="size-5" />
+                      )}
+                      <span className="truncate px-1">{s.label}</span>
+                    </a>
+                  ))}
+                </nav>
+              )}
+            </div>
           )}
         </>
       ) : (

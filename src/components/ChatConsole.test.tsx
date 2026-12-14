@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatConsole } from "./ChatConsole";
 import { DEFAULT_PREFS, STORE } from "@/lib/profiles";
@@ -19,12 +19,32 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   if (fullscreenEnabled) Object.defineProperty(document, "fullscreenEnabled", fullscreenEnabled);
   else Reflect.deleteProperty(document, "fullscreenEnabled");
   if (requestFullscreen)
     Object.defineProperty(document.documentElement, "requestFullscreen", requestFullscreen);
   else Reflect.deleteProperty(document.documentElement, "requestFullscreen");
   vi.unstubAllGlobals();
+});
+
+describe("ChatConsole auto-hide panels", () => {
+  it("hides the bottom panel with the header and reveals it on demand", () => {
+    vi.useFakeTimers();
+    render(<ChatConsole />);
+
+    act(() => {
+      vi.advanceTimersByTime(3600);
+    });
+
+    expect(screen.getByRole("button", { name: "Zobrazit horní panel" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zobrazit spodní panel" })).toBeInTheDocument();
+    expect(document.querySelector(".chat-bottom-panel")).toHaveAttribute("data-visible", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zobrazit spodní panel" }));
+
+    expect(document.querySelector(".chat-bottom-panel")).toHaveAttribute("data-visible", "true");
+  });
 });
 
 describe("ChatConsole fullscreen setting", () => {

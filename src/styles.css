@@ -245,6 +245,20 @@
     opacity: 0;
     pointer-events: none;
   }
+  .chat-bottom-panel {
+    max-height: 13rem;
+    flex-shrink: 0;
+    overflow: hidden;
+    opacity: 1;
+    transition:
+      max-height 0.25s ease,
+      opacity 0.2s ease;
+  }
+  .chat-bottom-panel[data-visible="false"] {
+    max-height: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
   .shortcut-palette {
     @apply flex basis-full gap-2 overflow-x-auto border-t border-border pt-2;
   }
