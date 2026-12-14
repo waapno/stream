@@ -254,6 +254,33 @@
   .stream-preview iframe {
     @apply size-full border-0;
   }
+  .view-switch {
+    @apply flex shrink-0 gap-1 border-b border-border bg-background p-1;
+  }
+  .view-switch-button {
+    @apply h-10 flex-1 rounded-lg text-sm font-bold text-muted-foreground transition-colors;
+  }
+  .view-switch-button[data-on="true"] {
+    @apply bg-secondary text-foreground;
+  }
+  .control-panel {
+    @apply min-h-0 flex-1 overflow-y-auto p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))];
+  }
+  .control-panel-heading {
+    @apply mb-3 flex items-center justify-between gap-3;
+  }
+  .control-panel-grid {
+    @apply grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)];
+  }
+  .control-panel-side {
+    @apply grid min-w-0 gap-3;
+  }
+  .control-card {
+    @apply min-w-0 space-y-3 rounded-xl border border-border bg-card p-3;
+  }
+  .activity-frame {
+    @apply min-h-[55dvh] w-full rounded-lg border-0 bg-background;
+  }
 }
 
 :root {

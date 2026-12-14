@@ -82,6 +82,14 @@ describe("ChatConsole fullscreen setting", () => {
         "false",
       );
       expect(screen.getByRole("navigation", { name: "Rychlé zkratky" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Zavřít" }));
+      fireEvent.click(screen.getByRole("button", { name: "Control panel" }));
+      expect(screen.getByRole("heading", { name: "Follows a aktivita" })).toBeInTheDocument();
+      expect(screen.getByTitle("StreamElements — aktivita a follows")).toHaveAttribute(
+        "src",
+        "https://streamelements.com/dashboard/activity",
+      );
     });
   });
 });

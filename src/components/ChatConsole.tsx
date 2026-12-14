@@ -113,6 +113,16 @@ function detect(input: string): { p: Platform; id: string } | null {
   return k ? { p: "kick", id: k } : null;
 }
 
+function getCommandTarget(chats: string[], prefs: Prefs) {
+  return (
+    (prefs.commandTarget &&
+    chats.includes(prefs.commandTarget) &&
+    decode(prefs.commandTarget).p === "kick"
+      ? prefs.commandTarget
+      : null) ?? chats.find((chat) => decode(chat).p === "kick")
+  );
+}
+
 export function ChatConsole() {
   const [st, setSt] = useState<State>(EMPTY);
   const [ready, setReady] = useState(false);
@@ -120,6 +130,7 @@ export function ChatConsole() {
   const [msgsProfile, setMsgsProfile] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<Record<string, Status>>({});
   const [open, setOpen] = useState(false);
+  const [activeView, setActiveView] = useState<"chat" | "control">("chat");
   const [headerVisible, setHeaderVisible] = useState(true);
   const [shortcutPaletteOpen, setShortcutPaletteOpen] = useState(false);
   const [wake, setWake] = useState(false);
@@ -579,6 +590,25 @@ export function ChatConsole() {
         )}
       </header>
 
+      <nav className="view-switch" aria-label="Přepnout zobrazení">
+        <button
+          className="view-switch-button"
+          data-on={activeView === "chat"}
+          aria-pressed={activeView === "chat"}
+          onClick={() => setActiveView("chat")}
+        >
+          Chat
+        </button>
+        <button
+          className="view-switch-button"
+          data-on={activeView === "control"}
+          aria-pressed={activeView === "control"}
+          onClick={() => setActiveView("control")}
+        >
+          Control panel
+        </button>
+      </nav>
+
       {noRelay && (
         <button className="tap-banner" onClick={() => setOpen(true)}>
           Kick/YouTube chat potřebuje adresu serveru – nastav ji v Nastavení
@@ -597,8 +627,10 @@ export function ChatConsole() {
 
       {prefs.overlays.length > 0 && (
         <div
-          className={prefs.showOverlays ? "overlay-strip" : "overlay-hidden"}
-          aria-hidden={!prefs.showOverlays}
+          className={
+            activeView === "chat" && prefs.showOverlays ? "overlay-strip" : "overlay-hidden"
+          }
+          aria-hidden={activeView !== "chat" || !prefs.showOverlays}
         >
           {armed &&
             prefs.overlays.map((o, i) => (
@@ -614,84 +646,97 @@ export function ChatConsole() {
         </div>
       )}
 
-      <main className="relative min-h-0 flex-1">
-        <div
-          ref={listRef}
-          onScroll={onScroll}
-          className={`h-full overflow-y-auto [overflow-anchor:none] px-3 py-2 ${prefs.big ? "text-xl leading-snug" : "text-base"}`}
-        >
-          {!profile && (
-            <div className="flex h-full flex-col items-center justify-center gap-4 text-center text-muted-foreground">
-              <Radio className="size-10" />
-              <p>Vlož odkaz na Kick, Twitch nebo YouTube kanál</p>
-              <button className="btn-main" onClick={() => setOpen(true)}>
-                Nastavit chat
-              </button>
+      {activeView === "chat" ? (
+        <>
+          <main className="relative min-h-0 flex-1">
+            <div
+              ref={listRef}
+              onScroll={onScroll}
+              className={`h-full overflow-y-auto [overflow-anchor:none] px-3 py-2 ${prefs.big ? "text-xl leading-snug" : "text-base"}`}
+            >
+              {!profile && (
+                <div className="flex h-full flex-col items-center justify-center gap-4 text-center text-muted-foreground">
+                  <Radio className="size-10" />
+                  <p>Vlož odkaz na Kick, Twitch nebo YouTube kanál</p>
+                  <button className="btn-main" onClick={() => setOpen(true)}>
+                    Nastavit chat
+                  </button>
+                </div>
+              )}
+              {profile && chats.length === 0 && (
+                <p className="pt-8 text-center text-muted-foreground">
+                  V předvolbě není žádný chat.
+                </p>
+              )}
+              {chats.length > 0 && msgs.length === 0 && (
+                <p className="pt-8 text-center text-muted-foreground">
+                  {Object.values(statuses).some((s) => s === "live")
+                    ? "Čekám na zprávy…"
+                    : "Připojuji…"}
+                </p>
+              )}
+              {msgs.map((m) => (
+                <p
+                  key={m.id}
+                  className={`break-words rounded-md px-2 py-1 ${m.mention ? "msg-mention" : ""} ${isCommand(m.text) ? "msg-cmd" : ""}`}
+                >
+                  {multi && (
+                    <span className="plat-tag" data-p={m.p}>
+                      {TAG[m.p]}
+                    </span>
+                  )}
+                  <span className="font-bold" style={m.color ? { color: m.color } : undefined}>
+                    {m.user}
+                  </span>
+                  <span className="text-muted-foreground">: </span>
+                  {m.text}
+                </p>
+              ))}
             </div>
-          )}
-          {profile && chats.length === 0 && (
-            <p className="pt-8 text-center text-muted-foreground">V předvolbě není žádný chat.</p>
-          )}
-          {chats.length > 0 && msgs.length === 0 && (
-            <p className="pt-8 text-center text-muted-foreground">
-              {Object.values(statuses).some((s) => s === "live")
-                ? "Čekám na zprávy…"
-                : "Připojuji…"}
-            </p>
-          )}
-          {msgs.map((m) => (
-            <p
-              key={m.id}
-              className={`break-words rounded-md px-2 py-1 ${m.mention ? "msg-mention" : ""} ${isCommand(m.text) ? "msg-cmd" : ""}`}
-            >
-              {multi && (
-                <span className="plat-tag" data-p={m.p}>
-                  {TAG[m.p]}
-                </span>
-              )}
-              <span className="font-bold" style={m.color ? { color: m.color } : undefined}>
-                {m.user}
-              </span>
-              <span className="text-muted-foreground">: </span>
-              {m.text}
-            </p>
-          ))}
-        </div>
-        {unread > 0 && (
-          <button
-            onClick={jump}
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-primary px-5 py-3 font-bold text-primary-foreground shadow-lg"
-          >
-            ↓ {unread} nových
-          </button>
-        )}
-      </main>
+            {unread > 0 && (
+              <button
+                onClick={jump}
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-primary px-5 py-3 font-bold text-primary-foreground shadow-lg"
+              >
+                ↓ {unread} nových
+              </button>
+            )}
+          </main>
 
-      {profile && chats.length > 0 && (
-        <Composer chats={chats} prefs={prefs} onOpenSettings={() => setOpen(true)} />
-      )}
+          {profile && chats.length > 0 && (
+            <Composer chats={chats} prefs={prefs} onOpenSettings={() => setOpen(true)} />
+          )}
 
-      {prefs.showShortcuts && prefs.shortcuts.length > 0 && (
-        <nav className="flex gap-2 border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          {prefs.shortcuts.map((s, i) => (
-            <a
-              key={i}
-              href={s.url}
-              className="btn-dock"
-              target={s.url.startsWith("http") ? "_blank" : undefined}
-              rel="noreferrer"
-            >
-              {/obs/i.test(s.label) ? (
-                <Clapperboard className="size-5" />
-              ) : /twitch|kick|youtube/i.test(s.label) ? (
-                <Tv className="size-5" />
-              ) : (
-                <Link2 className="size-5" />
-              )}
-              <span className="truncate px-1">{s.label}</span>
-            </a>
-          ))}
-        </nav>
+          {prefs.showShortcuts && prefs.shortcuts.length > 0 && (
+            <nav className="flex gap-2 border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+              {prefs.shortcuts.map((s, i) => (
+                <a
+                  key={i}
+                  href={s.url}
+                  className="btn-dock"
+                  target={s.url.startsWith("http") ? "_blank" : undefined}
+                  rel="noreferrer"
+                >
+                  {/obs/i.test(s.label) ? (
+                    <Clapperboard className="size-5" />
+                  ) : /twitch|kick|youtube/i.test(s.label) ? (
+                    <Tv className="size-5" />
+                  ) : (
+                    <Link2 className="size-5" />
+                  )}
+                  <span className="truncate px-1">{s.label}</span>
+                </a>
+              ))}
+            </nav>
+          )}
+        </>
+      ) : (
+        <ControlPanel
+          chats={chats}
+          prefs={prefs}
+          setPrefs={setPrefs}
+          openSettings={() => setOpen(true)}
+        />
       )}
 
       {open && (
@@ -850,6 +895,94 @@ function StreamPreview() {
         loading="lazy"
       />
     </div>
+  );
+}
+
+function ControlPanel({
+  chats,
+  prefs,
+  setPrefs,
+  openSettings,
+}: {
+  chats: string[];
+  prefs: Prefs;
+  setPrefs: (p: Partial<Prefs>) => void;
+  openSettings: () => void;
+}) {
+  const commandTarget = getCommandTarget(chats, prefs);
+  return (
+    <main className="control-panel">
+      <div className="control-panel-heading">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold">Control panel</h1>
+          <p className="hint">
+            {commandTarget
+              ? `NOALBS příkazy → Kick · ${decode(commandTarget).name}`
+              : "Přidej Kick chat pro NOALBS příkazy"}
+          </p>
+        </div>
+        <button
+          className="btn-soft shrink-0 px-3"
+          aria-pressed={prefs.showStreamPreview}
+          onClick={() => setPrefs({ showStreamPreview: !prefs.showStreamPreview })}
+        >
+          {prefs.showStreamPreview ? <EyeOff /> : <Eye />}
+          Náhled {prefs.showStreamPreview ? "zapnutý" : "vypnutý"}
+        </button>
+      </div>
+
+      <div className="control-panel-grid">
+        <section className="control-card min-w-0">
+          <h2 className="section-title">Příkazy pro stream</h2>
+          {chats.length > 0 ? (
+            <Composer chats={chats} prefs={prefs} onOpenSettings={openSettings} commandsOnly />
+          ) : (
+            <div className="space-y-3 py-4">
+              <p className="hint">Nejdřív přidej chat do aktivní předvolby.</p>
+              <button className="btn-main w-full" onClick={openSettings}>
+                Nastavit chaty
+              </button>
+            </div>
+          )}
+        </section>
+
+        <div className="control-panel-side">
+          {prefs.showStreamPreview && (
+            <section className="control-card">
+              <h2 className="section-title">Náhled streamu · waapno</h2>
+              <StreamPreview />
+            </section>
+          )}
+          <section className="control-card activity-card">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="section-title">Follows a aktivita</h2>
+                <p className="hint">StreamElements Activity Feed</p>
+              </div>
+              <a
+                className="btn-soft shrink-0 px-3"
+                href="https://streamelements.com/dashboard/activity"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink /> Otevřít zvlášť
+              </a>
+            </div>
+            <iframe
+              className="activity-frame"
+              src="https://streamelements.com/dashboard/activity"
+              title="StreamElements — aktivita a follows"
+              loading="lazy"
+              referrerPolicy="strict-origin-when-cross-origin"
+            />
+            <p className="hint">
+              Pokud StreamElements z bezpečnostních důvodů nepovolí vložené zobrazení nebo se
+              nepřihlásí, otevři dashboard zvlášť.
+            </p>
+          </section>
+        </div>
+      </div>
+    </main>
   );
 }
 
@@ -1548,10 +1681,12 @@ function Composer({
   chats,
   prefs,
   onOpenSettings,
+  commandsOnly = false,
 }: {
   chats: string[];
   prefs: Prefs;
   onOpenSettings: () => void;
+  commandsOnly?: boolean;
 }) {
   const defaultTarget =
     (prefs.sendTarget &&
@@ -1564,7 +1699,7 @@ function Composer({
   const [target, setTarget] = useState(() => defaultTarget);
   const previousDefaultTarget = useRef(defaultTarget);
   const [text, setText] = useState("");
-  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(commandsOnly);
   const [armed, setArmed] = useState<string | null>(null);
   const [arg, setArg] = useState<Cmd | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1583,12 +1718,7 @@ function Composer({
     const t = setTimeout(() => setToast(""), 3500);
     return () => clearTimeout(t);
   }, [toast]);
-  const kickChat =
-    (prefs.commandTarget &&
-    chats.includes(prefs.commandTarget) &&
-    decode(prefs.commandTarget).p === "kick"
-      ? prefs.commandTarget
-      : null) ?? chats.find((c) => decode(c).p === "kick");
+  const kickChat = getCommandTarget(chats, prefs);
   const quickTarget =
     prefs.sendTarget && chats.includes(prefs.sendTarget) && decode(prefs.sendTarget).p !== "youtube"
       ? prefs.sendTarget
@@ -1753,55 +1883,57 @@ function Composer({
           )}
         </div>
       )}
-      <div className="composer">
-        <button
-          className="btn-icon shrink-0"
-          data-on={cmdOpen}
-          onClick={() => {
-            setCmdOpen((o) => !o);
-            setArg(null);
-          }}
-          aria-label="Příkazy pro stream"
-        >
-          <Terminal />
-        </button>
-        <button
-          className="target-chip"
-          onClick={cycle}
-          aria-label="Kam psát"
-          disabled={chats.length < 2}
-        >
-          <span className="plat-tag" data-p={tp}>
-            {TAG[tp]}
-          </span>
-          <span className="max-w-20 truncate">{decode(target).name.replace(/^@/, "")}</span>
-        </button>
-        {!arg && (
-          <input
-            className="compose-field"
-            placeholder={
-              tp === "youtube" ? "YouTube jen čtení" : `Napsat do ${PLATFORM_LABEL[tp]}…`
-            }
-            value={text}
-            enterKeyHint="send"
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void submit();
-            }}
-            maxLength={500}
-          />
-        )}
-        {!arg && (
+      {!commandsOnly && (
+        <div className="composer">
           <button
-            className="send-btn"
-            disabled={busy || !text.trim()}
-            onClick={() => void submit()}
-            aria-label="Odeslat"
+            className="btn-icon shrink-0"
+            data-on={cmdOpen}
+            onClick={() => {
+              setCmdOpen((o) => !o);
+              setArg(null);
+            }}
+            aria-label="Příkazy pro stream"
           >
-            <Send />
+            <Terminal />
           </button>
-        )}
-      </div>
+          <button
+            className="target-chip"
+            onClick={cycle}
+            aria-label="Kam psát"
+            disabled={chats.length < 2}
+          >
+            <span className="plat-tag" data-p={tp}>
+              {TAG[tp]}
+            </span>
+            <span className="max-w-20 truncate">{decode(target).name.replace(/^@/, "")}</span>
+          </button>
+          {!arg && (
+            <input
+              className="compose-field"
+              placeholder={
+                tp === "youtube" ? "YouTube jen čtení" : `Napsat do ${PLATFORM_LABEL[tp]}…`
+              }
+              value={text}
+              enterKeyHint="send"
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void submit();
+              }}
+              maxLength={500}
+            />
+          )}
+          {!arg && (
+            <button
+              className="send-btn"
+              disabled={busy || !text.trim()}
+              onClick={() => void submit()}
+              aria-label="Odeslat"
+            >
+              <Send />
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }
