@@ -3,6 +3,7 @@ import type { Platform } from "./twitch";
 
 export type AlertMode = "off" | "mentions" | "all";
 export type Link = { label: string; url: string };
+export type QuickCommand = { label: string; command: string };
 /** Everything that's saved per channel preset. */
 export type Prefs = {
   alert: AlertMode;
@@ -10,8 +11,13 @@ export type Prefs = {
   sound: boolean;
   big: boolean;
   showFlashlightShortcut: boolean;
+  showShortcuts: boolean;
   keywords: string;
   shortcuts: Link[];
+  quickCommands: QuickCommand[];
+  sendTarget: string;
+  commandTarget: string;
+  showStreamPreview: boolean;
   overlays: Link[];
   showOverlays: boolean;
   keepAlive: KeepAlive;
@@ -31,11 +37,16 @@ export const DEFAULT_PREFS: Prefs = {
   sound: true,
   big: true,
   showFlashlightShortcut: false,
+  showShortcuts: true,
   keywords: "",
   shortcuts: [
     { label: "OBS Blade", url: "intent://#Intent;package=com.kounex.obs_blade;end" },
     { label: "Kick", url: "https://dashboard.kick.com" },
   ],
+  quickCommands: [],
+  sendTarget: "",
+  commandTarget: "",
+  showStreamPreview: false,
   overlays: [],
   showOverlays: false,
   keepAlive: "tab",
@@ -75,6 +86,21 @@ function isLinkList(value: unknown): value is Link[] {
   );
 }
 
+function isQuickCommandList(value: unknown): value is QuickCommand[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= 20 &&
+    value.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item["label"] === "string" &&
+        item["label"].length <= 80 &&
+        typeof item["command"] === "string" &&
+        item["command"].length <= 500,
+    )
+  );
+}
+
 function isPrefs(value: unknown): value is Prefs {
   if (!isRecord(value)) return false;
   return (
@@ -83,8 +109,15 @@ function isPrefs(value: unknown): value is Prefs {
     typeof value["sound"] === "boolean" &&
     typeof value["big"] === "boolean" &&
     typeof value["showFlashlightShortcut"] === "boolean" &&
+    typeof value["showShortcuts"] === "boolean" &&
     typeof value["keywords"] === "string" &&
     isLinkList(value["shortcuts"]) &&
+    isQuickCommandList(value["quickCommands"]) &&
+    typeof value["sendTarget"] === "string" &&
+    value["sendTarget"].length <= 500 &&
+    typeof value["commandTarget"] === "string" &&
+    value["commandTarget"].length <= 500 &&
+    typeof value["showStreamPreview"] === "boolean" &&
     isLinkList(value["overlays"]) &&
     typeof value["showOverlays"] === "boolean" &&
     (value["keepAlive"] === "off" || value["keepAlive"] === "tab" || value["keepAlive"] === "bt") &&

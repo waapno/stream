@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatConsole } from "./ChatConsole";
+import { DEFAULT_PREFS, STORE } from "@/lib/profiles";
 
 const fullscreenEnabled = Object.getOwnPropertyDescriptor(document, "fullscreenEnabled");
 const requestFullscreen = Object.getOwnPropertyDescriptor(
@@ -41,6 +42,46 @@ describe("ChatConsole fullscreen setting", () => {
 
     await waitFor(() => {
       expect(request).toHaveBeenCalledWith({ navigationUI: "hide" });
+    });
+  });
+
+  describe("ChatConsole shortcuts and custom commands", () => {
+    it("keeps the top shortcut palette available independently of the bottom dock", async () => {
+      const state = {
+        active: "live",
+        relay: "",
+        profiles: [
+          {
+            id: "live",
+            name: "Live",
+            chats: [],
+            prefs: {
+              ...DEFAULT_PREFS,
+              quickCommands: [{ label: "Upozornění", command: "!notice" }],
+            },
+          },
+        ],
+      };
+      vi.stubGlobal("localStorage", {
+        getItem: (key: string) => (key === STORE ? JSON.stringify(state) : null),
+        setItem: vi.fn(),
+        removeItem: vi.fn(),
+        clear: vi.fn(),
+      });
+
+      render(<ChatConsole />);
+      fireEvent.click(await screen.findByRole("button", { name: "Zkratky" }));
+      expect(screen.getByRole("navigation", { name: "Rychlé zkratky" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Nastavení" }));
+      expect(await screen.findByDisplayValue("Upozornění")).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Cíl NOALBS příkazů" })).toHaveValue("");
+      fireEvent.click(screen.getByRole("button", { name: "Zobrazovat stálou lištu dole" }));
+      expect(screen.getByRole("button", { name: "Zobrazovat stálou lištu dole" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      expect(screen.getByRole("navigation", { name: "Rychlé zkratky" })).toBeInTheDocument();
     });
   });
 });

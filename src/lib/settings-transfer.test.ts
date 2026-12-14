@@ -85,7 +85,15 @@ describe("encrypted settings transfer", () => {
       state: {
         ...state,
         profiles: state.profiles.map(({ prefs, ...profile }) => {
-          const { showFlashlightShortcut: _flashlight, ...oldPrefs } = prefs;
+          const {
+            showFlashlightShortcut: _flashlight,
+            showShortcuts: _showShortcuts,
+            quickCommands: _quickCommands,
+            sendTarget: _sendTarget,
+            commandTarget: _commandTarget,
+            showStreamPreview: _showStreamPreview,
+            ...oldPrefs
+          } = prefs;
           return { ...profile, prefs: oldPrefs };
         }),
       },
@@ -95,5 +103,10 @@ describe("encrypted settings transfer", () => {
 
     expect(imported.hasAuth).toBe(false);
     expect(imported.state.profiles[0]?.prefs.showFlashlightShortcut).toBe(false);
+    expect(imported.state.profiles[0]?.prefs.showShortcuts).toBe(true);
+    expect(imported.state.profiles[0]?.prefs.quickCommands).toEqual([]);
+    expect(imported.state.profiles[0]?.prefs.sendTarget).toBe("");
+    expect(imported.state.profiles[0]?.prefs.commandTarget).toBe("");
+    expect(imported.state.profiles[0]?.prefs.showStreamPreview).toBe(false);
   });
 });

@@ -24,6 +24,27 @@ describe("settings transfer", () => {
     expect(parseSettingsBundle(serializeSettingsBundle(state))).toEqual(state);
   });
 
+  it("round-trips shortcut visibility, custom commands, routing and stream preview", () => {
+    const updatedState: State = {
+      ...state,
+      profiles: [
+        {
+          ...state.profiles[0]!,
+          prefs: {
+            ...state.profiles[0]!.prefs,
+            showShortcuts: false,
+            quickCommands: [{ label: "Upozornění", command: "!notice" }],
+            sendTarget: "kick:streamer:1:2",
+            commandTarget: "kick:streamer:1:2",
+            showStreamPreview: true,
+          },
+        },
+      ],
+    };
+
+    expect(parseSettingsBundle(serializeSettingsBundle(updatedState))).toEqual(updatedState);
+  });
+
   it("exports only profile settings, never account credentials", () => {
     const withExtraCredentials = {
       ...state,

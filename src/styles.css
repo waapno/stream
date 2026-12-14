@@ -227,6 +227,33 @@
     height: 450px;
     border: 0;
   }
+  .chat-topbar {
+    max-height: 18rem;
+    flex-shrink: 0;
+    overflow: hidden;
+    opacity: 1;
+    transition:
+      max-height 0.25s ease,
+      opacity 0.2s ease,
+      padding 0.25s ease;
+  }
+  .chat-topbar[data-visible="false"] {
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-bottom-color: transparent;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .shortcut-palette {
+    @apply flex basis-full gap-2 overflow-x-auto border-t border-border pt-2;
+  }
+  .stream-preview {
+    @apply aspect-video w-full max-w-sm overflow-hidden rounded-xl bg-black;
+  }
+  .stream-preview iframe {
+    @apply size-full border-0;
+  }
 }
 
 :root {

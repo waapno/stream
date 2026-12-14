@@ -28,6 +28,7 @@ import {
   Minimize2,
   Flashlight,
   FlashlightOff,
+  ChevronDown,
 } from "lucide-react";
 import { isCommand, isIgnored, makeDedupe, parseRules } from "@/lib/filter";
 import { loadHistory, saveHistory, clearHistory } from "@/lib/history";
@@ -66,6 +67,7 @@ import {
   type Link,
   type Prefs,
   type Profile,
+  type QuickCommand,
   type State,
 } from "@/lib/profiles";
 
@@ -118,6 +120,8 @@ export function ChatConsole() {
   const [msgsProfile, setMsgsProfile] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<Record<string, Status>>({});
   const [open, setOpen] = useState(false);
+  const [headerVisible, setHeaderVisible] = useState(true);
+  const [shortcutPaletteOpen, setShortcutPaletteOpen] = useState(false);
   const [wake, setWake] = useState(false);
   const [torch, setTorch] = useState(false);
   const [torchBusy, setTorchBusy] = useState(false);
@@ -135,6 +139,7 @@ export function ChatConsole() {
   const torchStreamRef = useRef<MediaStream | null>(null);
   const torchRequestRef = useRef(0);
   const installPromptRef = useRef<InstallPromptEvent | null>(null);
+  const headerTimerRef = useRef<number | null>(null);
 
   const profile = st.profiles.find((p) => p.id === st.active) ?? null;
   const prefs = profile?.prefs ?? DEFAULT_PREFS;
@@ -213,6 +218,25 @@ export function ChatConsole() {
     previousProfileRef.current = st.active;
     if (!prefs.showFlashlightShortcut || profileChanged) stopTorch();
   }, [prefs.showFlashlightShortcut, st.active, stopTorch]);
+  useEffect(() => {
+    const revealHeader = () => {
+      setHeaderVisible(true);
+      if (headerTimerRef.current !== null) window.clearTimeout(headerTimerRef.current);
+      if (!open && !shortcutPaletteOpen)
+        headerTimerRef.current = window.setTimeout(() => setHeaderVisible(false), 3500);
+    };
+    window.addEventListener("pointermove", revealHeader);
+    window.addEventListener("pointerdown", revealHeader);
+    window.addEventListener("keydown", revealHeader);
+    if (!open && !shortcutPaletteOpen)
+      headerTimerRef.current = window.setTimeout(() => setHeaderVisible(false), 3500);
+    return () => {
+      window.removeEventListener("pointermove", revealHeader);
+      window.removeEventListener("pointerdown", revealHeader);
+      window.removeEventListener("keydown", revealHeader);
+      if (headerTimerRef.current !== null) window.clearTimeout(headerTimerRef.current);
+    };
+  }, [open, shortcutPaletteOpen]);
   useEffect(
     () => () => {
       torchRequestRef.current += 1;
@@ -455,7 +479,19 @@ export function ChatConsole() {
 
   return (
     <div className="flex h-dvh flex-col bg-background">
-      <header className="flex items-center gap-2 border-b border-border px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      {!headerVisible && (
+        <button
+          className="fixed left-1/2 top-0 z-40 flex -translate-x-1/2 items-center gap-1 rounded-b-xl border border-t-0 border-border bg-card px-4 py-1 text-xs text-muted-foreground shadow"
+          onClick={() => setHeaderVisible(true)}
+          aria-label="Zobrazit horní panel"
+        >
+          <ChevronDown className="size-4" /> Panel
+        </button>
+      )}
+      <header
+        className="chat-topbar flex flex-wrap items-center gap-2 border-b border-border px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]"
+        data-visible={headerVisible}
+      >
         <button
           onClick={() => setOpen(true)}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
@@ -496,6 +532,15 @@ export function ChatConsole() {
         >
           <Sun />
         </button>
+        <button
+          className="btn-icon"
+          data-on={shortcutPaletteOpen}
+          onClick={() => setShortcutPaletteOpen((value) => !value)}
+          aria-label="Zkratky"
+          aria-expanded={shortcutPaletteOpen}
+        >
+          <Link2 />
+        </button>
         {prefs.showFlashlightShortcut && (
           <button
             className="btn-icon"
@@ -513,6 +558,25 @@ export function ChatConsole() {
         <button className="btn-icon" onClick={() => setOpen(true)} aria-label="Nastavení">
           <Settings />
         </button>
+        {shortcutPaletteOpen && (
+          <nav className="shortcut-palette" aria-label="Rychlé zkratky">
+            {prefs.shortcuts.length ? (
+              prefs.shortcuts.map((shortcut, index) => (
+                <a
+                  key={`${shortcut.url}-${index}`}
+                  href={shortcut.url}
+                  className="btn-soft min-w-0 flex-1 truncate px-3"
+                  target={shortcut.url.startsWith("http") ? "_blank" : undefined}
+                  rel="noreferrer"
+                >
+                  {shortcut.label || shortcut.url}
+                </a>
+              ))
+            ) : (
+              <span className="hint">Zatím nejsou přidané žádné zkratky.</span>
+            )}
+          </nav>
+        )}
       </header>
 
       {noRelay && (
@@ -607,26 +671,28 @@ export function ChatConsole() {
         <Composer chats={chats} prefs={prefs} onOpenSettings={() => setOpen(true)} />
       )}
 
-      <nav className="flex gap-2 border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        {prefs.shortcuts.map((s, i) => (
-          <a
-            key={i}
-            href={s.url}
-            className="btn-dock"
-            target={s.url.startsWith("http") ? "_blank" : undefined}
-            rel="noreferrer"
-          >
-            {/obs/i.test(s.label) ? (
-              <Clapperboard className="size-5" />
-            ) : /twitch|kick|youtube/i.test(s.label) ? (
-              <Tv className="size-5" />
-            ) : (
-              <Link2 className="size-5" />
-            )}
-            <span className="truncate px-1">{s.label}</span>
-          </a>
-        ))}
-      </nav>
+      {prefs.showShortcuts && prefs.shortcuts.length > 0 && (
+        <nav className="flex gap-2 border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          {prefs.shortcuts.map((s, i) => (
+            <a
+              key={i}
+              href={s.url}
+              className="btn-dock"
+              target={s.url.startsWith("http") ? "_blank" : undefined}
+              rel="noreferrer"
+            >
+              {/obs/i.test(s.label) ? (
+                <Clapperboard className="size-5" />
+              ) : /twitch|kick|youtube/i.test(s.label) ? (
+                <Tv className="size-5" />
+              ) : (
+                <Link2 className="size-5" />
+              )}
+              <span className="truncate px-1">{s.label}</span>
+            </a>
+          ))}
+        </nav>
+      )}
 
       {open && (
         <SettingsPanel
@@ -701,6 +767,89 @@ function LinkList({
         </button>
       )}
     </>
+  );
+}
+
+function QuickCommandList({
+  items,
+  onChange,
+}: {
+  items: QuickCommand[];
+  onChange: (commands: QuickCommand[]) => void;
+}) {
+  return (
+    <>
+      {items.map((item, index) => (
+        <div key={index} className="space-y-2 rounded-xl border border-border p-3">
+          <div className="flex gap-2">
+            <input
+              className="field"
+              value={item.label}
+              placeholder="Název tlačítka"
+              maxLength={80}
+              onChange={(event) =>
+                onChange(
+                  items.map((command, i) =>
+                    i === index ? { ...command, label: event.currentTarget.value } : command,
+                  ),
+                )
+              }
+            />
+            <button
+              className="btn-icon size-14 shrink-0"
+              aria-label="Odebrat vlastní příkaz"
+              onClick={() => onChange(items.filter((_, i) => i !== index))}
+            >
+              <Trash2 />
+            </button>
+          </div>
+          <input
+            className="field text-sm"
+            value={item.command}
+            placeholder="Příkaz nebo zpráva"
+            maxLength={500}
+            autoCapitalize="off"
+            autoCorrect="off"
+            onChange={(event) =>
+              onChange(
+                items.map((command, i) =>
+                  i === index
+                    ? {
+                        ...command,
+                        command: event.currentTarget.value.replace(/[\r\n]+/g, " "),
+                      }
+                    : command,
+                ),
+              )
+            }
+          />
+        </div>
+      ))}
+      {items.length < 8 && (
+        <button
+          className="btn-add"
+          onClick={() => onChange([...items, { label: "", command: "" }])}
+        >
+          <Plus /> Přidat vlastní příkaz
+        </button>
+      )}
+    </>
+  );
+}
+
+function StreamPreview() {
+  const query = new URLSearchParams({ autoplay: "true", muted: "true" });
+  if (typeof window !== "undefined" && window.location.hostname)
+    query.set("parent", window.location.hostname);
+  return (
+    <div className="stream-preview">
+      <iframe
+        src={`https://player.kick.com/waapno?${query.toString()}`}
+        title="Malý náhled streamu waapno na Kicku"
+        allow="autoplay; encrypted-media; picture-in-picture"
+        loading="lazy"
+      />
+    </div>
   );
 }
 
@@ -1179,6 +1328,75 @@ function SettingsPanel({
             <WriteAccounts />
 
             <section className="space-y-3">
+              <h3 className="section-title">Umístění zkratek</h3>
+              <button
+                onClick={() => setPrefs({ showShortcuts: !prefs.showShortcuts })}
+                className="toggle-row"
+                aria-pressed={prefs.showShortcuts}
+              >
+                Zobrazovat stálou lištu dole
+                <span className="toggle-track" data-on={prefs.showShortcuts}>
+                  <span className="toggle-knob" />
+                </span>
+              </button>
+              <p className="hint">
+                Horní paletu otevřeš tlačítkem se symbolem odkazu. Funguje nezávisle na této spodní
+                liště; horní panel se po nečinnosti skryje a znovu se ukáže při interakci.
+              </p>
+            </section>
+
+            <section className="space-y-3">
+              <h3 className="section-title">Cíl psaní a vlastních příkazů</h3>
+              <select
+                className="field"
+                value={prefs.sendTarget}
+                onChange={(event) => setPrefs({ sendTarget: event.currentTarget.value })}
+              >
+                <option value="">Automaticky: Kick přednostně</option>
+                {profile.chats
+                  .filter((chat) => decode(chat).p !== "youtube")
+                  .map((chat) => (
+                    <option key={chat} value={chat}>
+                      {PLATFORM_LABEL[decode(chat).p]} · {decode(chat).name}
+                    </option>
+                  ))}
+              </select>
+              <p className="hint">
+                Výběr se týká běžných zpráv a vlastních příkazů. Pro odesílání musí být propojený
+                účet dané platformy.
+              </p>
+              <h3 className="section-title">Cíl NOALBS příkazů</h3>
+              <select
+                className="field"
+                aria-label="Cíl NOALBS příkazů"
+                value={prefs.commandTarget}
+                onChange={(event) => setPrefs({ commandTarget: event.currentTarget.value })}
+              >
+                <option value="">Automaticky: první Kick chat</option>
+                {profile.chats
+                  .filter((chat) => decode(chat).p === "kick")
+                  .map((chat) => (
+                    <option key={chat} value={chat}>
+                      Kick · {decode(chat).name}
+                    </option>
+                  ))}
+              </select>
+              <p className="hint">
+                NOALBS příkazy se posílají jen do Kick chatu. Vybraný kanál má přednost; při
+                automatické volbě se použije první Kick chat v předvolbě.
+              </p>
+              <h3 className="section-title">Vlastní rychlé příkazy</h3>
+              <QuickCommandList
+                items={prefs.quickCommands}
+                onChange={(quickCommands) => setPrefs({ quickCommands })}
+              />
+              <p className="hint">
+                Příkazy se zobrazí v nabídce tlačítka se symbolem terminálu. Cíl určují výše
+                nastavené účty/kanály.
+              </p>
+            </section>
+
+            <section className="space-y-3">
               <h3 className="section-title">Rychlé ovládání</h3>
               <button
                 onClick={() => setPrefs({ showFlashlightShortcut: !prefs.showFlashlightShortcut })}
@@ -1196,7 +1414,7 @@ function SettingsPanel({
             </section>
 
             <section className="space-y-3">
-              <h3 className="section-title">Zkratky dole</h3>
+              <h3 className="section-title">Správa zkratek</h3>
               <LinkList
                 items={prefs.shortcuts}
                 onChange={(shortcuts) => setPrefs({ shortcuts })}
@@ -1205,6 +1423,25 @@ function SettingsPanel({
                 urlPh="Odkaz"
                 addLabel="Přidat zkratku"
               />
+            </section>
+
+            <section className="space-y-3">
+              <h3 className="section-title">Náhled streamu</h3>
+              <button
+                onClick={() => setPrefs({ showStreamPreview: !prefs.showStreamPreview })}
+                className="toggle-row"
+                aria-pressed={prefs.showStreamPreview}
+              >
+                Malý náhled Kick · waapno
+                <span className="toggle-track" data-on={prefs.showStreamPreview}>
+                  <span className="toggle-knob" />
+                </span>
+              </button>
+              {prefs.showStreamPreview && <StreamPreview />}
+              <p className="hint">
+                Přehrávač se načte jen po zapnutí. Je ztlumený a malý; kvalitu videa určuje embed
+                přehrávač Kick.
+              </p>
             </section>
           </>
         )}
@@ -1316,9 +1553,16 @@ function Composer({
   prefs: Prefs;
   onOpenSettings: () => void;
 }) {
-  const [target, setTarget] = useState(
-    () => chats.find((c) => decode(c).p === "kick") ?? chats[0]!,
-  );
+  const defaultTarget =
+    (prefs.sendTarget &&
+    chats.includes(prefs.sendTarget) &&
+    decode(prefs.sendTarget).p !== "youtube"
+      ? prefs.sendTarget
+      : null) ??
+    chats.find((c) => decode(c).p === "kick") ??
+    chats[0]!;
+  const [target, setTarget] = useState(() => defaultTarget);
+  const previousDefaultTarget = useRef(defaultTarget);
   const [text, setText] = useState("");
   const [cmdOpen, setCmdOpen] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
@@ -1327,14 +1571,28 @@ function Composer({
   const [toast, setToast] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!chats.includes(target)) setTarget(chats.find((c) => decode(c).p === "kick") ?? chats[0]!);
-  }, [chats, target]);
+    if (previousDefaultTarget.current !== defaultTarget) {
+      previousDefaultTarget.current = defaultTarget;
+      setTarget(defaultTarget);
+    } else if (!chats.includes(target)) {
+      setTarget(defaultTarget);
+    }
+  }, [chats, target, defaultTarget]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 3500);
     return () => clearTimeout(t);
   }, [toast]);
-  const kickChat = chats.find((c) => decode(c).p === "kick");
+  const kickChat =
+    (prefs.commandTarget &&
+    chats.includes(prefs.commandTarget) &&
+    decode(prefs.commandTarget).p === "kick"
+      ? prefs.commandTarget
+      : null) ?? chats.find((c) => decode(c).p === "kick");
+  const quickTarget =
+    prefs.sendTarget && chats.includes(prefs.sendTarget) && decode(prefs.sendTarget).p !== "youtube"
+      ? prefs.sendTarget
+      : target;
   const scenes = prefs.scenes
     .split(",")
     .map((s) => s.trim())
@@ -1456,24 +1714,42 @@ function Composer({
               </button>
             </>
           ) : (
-            (["Public", "Mod", "Admin"] as const).map((role) => (
-              <div key={role} className="contents">
-                <p className="cmd-label">{role} · do Kick chatu</p>
-                {COMMANDS.filter((c) => c.role === role).map((c) => (
-                  <button
-                    key={c.cmd}
-                    className="cmd-btn"
-                    data-role={c.role}
-                    data-armed={armed === c.cmd}
-                    disabled={busy}
-                    onClick={() => void runCmd(c)}
-                  >
-                    {armed === c.cmd ? "Klepni znovu" : c.label}
-                    <small>{c.cmd}</small>
-                  </button>
-                ))}
-              </div>
-            ))
+            <>
+              {(["Public", "Mod", "Admin"] as const).map((role) => (
+                <div key={role} className="contents">
+                  <p className="cmd-label">{role} · do Kick chatu</p>
+                  {COMMANDS.filter((c) => c.role === role).map((c) => (
+                    <button
+                      key={c.cmd}
+                      className="cmd-btn"
+                      data-role={c.role}
+                      data-armed={armed === c.cmd}
+                      disabled={busy}
+                      onClick={() => void runCmd(c)}
+                    >
+                      {armed === c.cmd ? "Klepni znovu" : c.label}
+                      <small>{c.cmd}</small>
+                    </button>
+                  ))}
+                </div>
+              ))}
+              {prefs.quickCommands.length > 0 && (
+                <div className="contents">
+                  <p className="cmd-label">Vlastní příkazy · podle nastaveného cíle</p>
+                  {prefs.quickCommands.map((quickCommand, index) => (
+                    <button
+                      key={`${quickCommand.label}-${index}`}
+                      className="cmd-btn"
+                      disabled={busy || !quickCommand.command.trim()}
+                      onClick={() => void send(quickCommand.command, quickTarget)}
+                    >
+                      {quickCommand.label || "Vlastní příkaz"}
+                      <small>{quickCommand.command}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
