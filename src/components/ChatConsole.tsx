@@ -28,8 +28,6 @@ import {
   Minimize2,
   Flashlight,
   FlashlightOff,
-  ChevronDown,
-  ChevronUp,
 } from "lucide-react";
 import { isCommand, isIgnored, makeDedupe, parseRules } from "@/lib/filter";
 import { loadHistory, saveHistory, clearHistory } from "@/lib/history";
@@ -502,7 +500,7 @@ export function ChatConsole() {
 
   return (
     <div className="flex h-dvh flex-col bg-background">
-      {!headerVisible && (
+      {/* {!headerVisible && (
         <button
           className="fixed left-1/2 top-0 z-40 flex -translate-x-1/2 items-center gap-1 rounded-b-xl border border-t-0 border-border bg-card px-4 py-1 text-xs text-muted-foreground shadow"
           onClick={() => setHeaderVisible(true)}
@@ -510,7 +508,7 @@ export function ChatConsole() {
         >
           <ChevronDown className="size-4" /> Panel
         </button>
-      )}
+      )} */}
       <header
         className="chat-topbar flex flex-wrap items-center gap-2 border-b border-border px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]"
         data-visible={headerVisible}
@@ -636,7 +634,7 @@ export function ChatConsole() {
           {torchError}
         </p>
       )}
-      {hasBottomPanel && !bottomVisible && (
+      {/* {hasBottomPanel && !bottomVisible && (
         <button
           className="fixed bottom-[max(0.25rem,env(safe-area-inset-bottom))] left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-t-xl border border-b-0 border-border bg-card px-4 py-1 text-xs text-muted-foreground shadow"
           onClick={() => setBottomVisible(true)}
@@ -644,7 +642,7 @@ export function ChatConsole() {
         >
           <ChevronUp className="size-4" /> Ovládání
         </button>
-      )}
+      )} */}
 
       {prefs.overlays.length > 0 && (
         <div

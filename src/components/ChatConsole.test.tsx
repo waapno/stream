@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe("ChatConsole auto-hide panels", () => {
-  it("hides the bottom panel with the header and reveals it on demand", () => {
+  it("hides both panels without reveal handles and shows them on interaction", () => {
     vi.useFakeTimers();
     render(<ChatConsole />);
 
@@ -37,13 +37,14 @@ describe("ChatConsole auto-hide panels", () => {
       vi.advanceTimersByTime(3600);
     });
 
-    expect(screen.getByRole("button", { name: "Zobrazit horní panel" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Zobrazit spodní panel" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Zobrazit horní panel" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Zobrazit spodní panel" })).not.toBeInTheDocument();
     expect(document.querySelector(".chat-bottom-panel")).toHaveAttribute("data-visible", "false");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zobrazit spodní panel" }));
+    fireEvent.pointerMove(window);
 
     expect(document.querySelector(".chat-bottom-panel")).toHaveAttribute("data-visible", "true");
+    expect(document.querySelector(".chat-topbar")).toHaveAttribute("data-visible", "true");
   });
 });
 
